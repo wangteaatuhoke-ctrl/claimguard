@@ -20,7 +20,7 @@ table{border-collapse:collapse;width:100%;margin-top:1rem}td,th{border:1px solid
 small{color:#444}
 </style></head><body>
 <h1>ClaimGuard</h1>
-<p>Every claim must quote a verbatim span from its source. No quote &rarr; quarantine.
+<p>Every claim must quote a verbatim quote from its source. No quote &rarr; quarantine.
 Sources that disagree &rarr; conflict shown side by side, never silently resolved.
 Numbers are recomputed deterministically.</p>
 <label>Draft<textarea id="draft"></textarea></label>
@@ -44,8 +44,8 @@ async function run(){
   out.innerHTML = "<table><caption>Claim verdicts with evidence</caption><tr><th scope='col'>Claim</th><th scope='col'>Verdict</th><th scope='col'>Evidence</th></tr>" +
     rows.map(v => {
       let ev = "";
-      if (v.conflict_spans.length) ev = v.conflict_spans.map(s =>
-        "Source "+(s.source+1)+": &ldquo;"+esc(s.span)+"&rdquo;").join("<br>");
+      if (v.conflict_quotes.length) ev = v.conflict_quotes.map(s =>
+        "Source "+(s.source+1)+": &ldquo;"+esc(s.quote)+"&rdquo;").join("<br>");
       else if (v.quote) ev = "Source "+(v.source+1)+": &ldquo;"+esc(v.quote)+"&rdquo;";
       if (v.arithmetic && v.arithmetic.difference !== undefined)
         ev += "<br>Recomputed: "+v.arithmetic.recomputed+" (difference "+v.arithmetic.difference+")";

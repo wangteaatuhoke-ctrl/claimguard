@@ -5,7 +5,7 @@ their sources. ClaimGuard checks a draft against its source documents and
 gives every claim a verdict with evidence:
 
 - **SUPPORTED** — a verbatim quote was found in a source; the quote is shown.
-- **CONFLICT** — two sources disagree on the same fact; both spans are shown
+- **CONFLICT** — two sources disagree on the same fact; both quotes are shown
   side by side, never silently resolved.
 - **NUMBER_OFF** — the claim's arithmetic does not recompute (totals from
   parts, percentages from a base); the difference is shown.
@@ -13,12 +13,15 @@ gives every claim a verdict with evidence:
 
 No quote, no claim.
 
-## Run it (no install, Python 3.10+ standard library only)
+## Run it
+
+The demo UI is local only (not hosted). (no install, Python 3.10+ standard library only)
 
 ```bash
-python3 app.py          # demo UI at http://127.0.0.1:8765
-python3 lab.py          # labelled eval set + regression probes + demo
+python3 app.py          # local demo UI at http://127.0.0.1:8765
+python3 lab.py          # labeled eval set + regression probes + demo
 python3 metrics.py      # per-verdict precision/recall
+python3 export_evals.py  # local harness JSON to stdout
 ```
 
 On Windows, use `python` instead of `python3` if `python3` opens the
@@ -28,35 +31,41 @@ Expected: the demo page loads with a sample draft and two sources; pressing
 a NUMBER_OFF (total 120 from 50 and 60, difference 10), a QUARANTINE
 (Jakarta, no source), and SUPPORTED claims with their quotes.
 
+## Agent design
+
+ClaimGuard is the verifier tool in an agent loop: an LLM generator drafts
+claims, ClaimGuard checks each claim against its sources, SUPPORTED claims
+proceed, and QUARANTINE or CONFLICT verdicts trigger a generator retry or
+escalation to a human with both quotes shown. The verdict path itself has
+no model, so the guardrail cannot hallucinate its own support.
+
 ## How it does not hallucinate
 
 Verdicts are deterministic and fail-closed. A claim passes only with a
-verbatim quote from a source; paraphrases that are true but worded
+verbatim quote from a source, exact after case and whitespace
+normalization; paraphrases that are true but worded
 differently are quarantined too — that false-quarantine cost is measured
 in the eval set, not hidden. Conflicting sources are surfaced, not
 adjudicated. Numbers are recomputed, not trusted. There is no model in
 the verdict path, so the demo runs offline with no API key and no quota.
 
-Measured on the labelled sets in this repo: eval set 30/30, regression
-probes 22/22 (reported separately, not merged), second-domain set
-12/12, and a blind held-out set 15/15 labelled by someone who had not
-read or run the core, with per-verdict precision/recall from
-`metrics.py`.
+Measured on 79 tested claims in total: lab 52 (labeled eval set 30/30 plus regression
+probes 22/22, reported separately, not merged), a blind held-out set
+15/15 labeled by someone who had not read or run the core, and a
+second-domain set 12/12 (drafting-time set, not blind), with per-verdict
+precision/recall from `metrics.py`.
 
 ## Future AGI
 
-The core demo needs no install and no API key. Two optional layers connect
-to Future AGI once workspace keys exist (`FI_API_KEY` / `FI_SECRET_KEY`,
-set as environment variables, never committed):
-
-- **Tracing:** `requirements-evals.txt` pins only the OpenTelemetry SDK and
-  its OTLP/HTTP exporter. Future AGI accepts standard OTLP spans at
-  `https://api.futureagi.com/tracer/v1/traces` with both keys as headers and
-  `project_name` on the resource; no Future AGI SDK is required.
-- **Evals/datasets:** hosted evaluations and dataset upload use the REST API
-  (`/sdk/api/v1/new-eval/`, dataset file upload) from the standard library.
-  `python3 export_evals.py` writes the local harness results as JSON; flatten
-  them to JSONL/CSV rows before uploading as a dataset.
+The core demo needs no install and no API key. The Future AGI layer is
+NOT yet in this repo: only the OpenTelemetry pins in
+`requirements-evals.txt` and the documented OTLP endpoint
+(`https://api.futureagi.com/tracer/v1/traces`). No tracing or REST code
+ships in this commit; workspace keys (`FI_API_KEY` / `FI_SECRET_KEY`)
+would be set as environment variables, never committed.
+`python3 export_evals.py` prints the local harness results as JSON to
+stdout (redirect to a file if needed); it is a local harness, not
+Future AGI cloud traces.
 
 Integration status is stated honestly in the submission; tracing is claimed
 only once spans are visible in the dashboard.
@@ -66,10 +75,10 @@ only once spans are visible in the dashboard.
 - True paraphrases are quarantined (fail-closed by design).
 - Compound claims (two facts, one sentence) are not split atomically yet.
 - Conflicts inside a single source are not detected.
-- Number formats are not canonicalised (`5,000` vs `5000` quarantines,
+- Number formats are not canonicalized (`5,000` vs `5000` quarantines,
   the safe direction).
-- Claim splitting is sentence splitting; an optional model layer may
-  split claims, but verdicts stay deterministic.
+- Claim splitting is sentence splitting only; no model splits claims
+  in this commit, and verdicts stay deterministic.
 
 ## License
 

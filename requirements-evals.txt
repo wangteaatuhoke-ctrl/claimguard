@@ -1,8 +1,6 @@
-# OPTIONAL, only for sending ClaimGuard traces to Future AGI over OTLP.
-# The core demo needs no pip install. Hosted evals/dataset upload use the
-# REST API with the standard library, so they need no package either.
-# agent-learning-kit is intentionally not pinned here: its base install
-# pulled ~477 MB of dependencies in our test environment and its local
-# string metrics duplicate ClaimGuard's own deterministic harness.
+# Pins only, for a future tracing layer that is NOT yet in this repo:
+# no tracing or REST code ships in this commit. The core demo needs
+# no pip install. agent-learning-kit is intentionally not pinned: its
+# base install pulled ~477 MB of dependencies in our test environment.
 opentelemetry-sdk==1.46.2
 opentelemetry-exporter-otlp-proto-http==1.46.2

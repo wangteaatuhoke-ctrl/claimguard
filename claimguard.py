@@ -2,8 +2,8 @@
 """ClaimGuard core — deterministic, stdlib only, no model, no network.
 
 Verdicts per claim:
-  SUPPORTED   verbatim span found in a source (quote shown)
-  CONFLICT    sources disagree on the same numeric fact (both spans shown)
+  SUPPORTED   verbatim quote found in a source (quote shown)
+  CONFLICT    sources disagree on the same numeric fact (both quotes shown)
   NUMBER_OFF  arithmetic in the claim does not recompute (difference shown)
   QUARANTINE  no verbatim support (incl. paraphrase candidates, flagged)
 """
@@ -109,7 +109,7 @@ class Verdict:
     verdict: str
     quote: str = ""
     source: int = -1
-    conflict_spans: list = field(default_factory=list)
+    conflict_quotes: list = field(default_factory=list)
     arithmetic: dict = field(default_factory=dict)
     note: str = ""
 
@@ -130,8 +130,8 @@ def check_claim(claim, sources, facts=None):
             seen = set()
             for i, v, sent in entries:
                 if (i, v) not in seen:
-                    seen.add((i, v)); spans.append({"source": i, "value": v, "span": sent})
-            return Verdict(claim, "CONFLICT", conflict_spans=spans,
+                    seen.add((i, v)); spans.append({"source": i, "value": v, "quote": sent})
+            return Verdict(claim, "CONFLICT", conflict_quotes=spans,
                            arithmetic=arith or {},
                            note=f"sources disagree on '{k}': {sorted(values)}")
     cm = re.match(r"(?:the\s+)?([a-z ]+?)\s+(?:is|are|was|were)\s+([a-z][a-z ]*?)\.?$", norm(claim))
@@ -139,8 +139,8 @@ def check_claim(claim, sources, facts=None):
         entries = copula_facts(sources).get(cm.group(1).strip(), [])
         vals = {v for _, v, _ in entries}; srcs = {i for i, _, _ in entries}
         if len(vals) > 1 and len(srcs) > 1:
-            spans = [{"source": i, "value": v, "span": s} for i, v, s in entries]
-            return Verdict(claim, "CONFLICT", conflict_spans=spans,
+            spans = [{"source": i, "value": v, "quote": s} for i, v, s in entries]
+            return Verdict(claim, "CONFLICT", conflict_quotes=spans,
                            note=f"sources disagree on '{cm.group(1).strip()}': {sorted(vals)}")
     hit = find_verbatim(claim, sources)
     if hit and not arith:
@@ -150,8 +150,8 @@ def check_claim(claim, sources, facts=None):
                        quote=hit[1] if hit else "", source=hit[0] if hit else -1,
                        note="stated number does not recompute from its own parts")
     score, i, sent = overlap(claim, sources)
-    note = ("paraphrase candidate (word overlap %.2f) — verbatim span required" % score
-            if score >= 0.6 else "no supporting span in any source")
+    note = ("paraphrase candidate (word overlap %.2f) — verbatim quote required" % score
+            if score >= 0.6 else "no supporting quote in any source")
     return Verdict(claim, "QUARANTINE", note=note,
                    quote=sent if score >= 0.6 else "", source=i if score >= 0.6 else -1)
 

@@ -16,7 +16,7 @@ print(f"eval: {passed}/{passed+failed} pass")
 print("--- demo ---")
 for v in check_document(DEMO_DRAFT, DEMO_SOURCES):
     print(v.verdict, "|", v.claim, "|", v.quote or v.note,
-          v.conflict_spans or "", v.arithmetic or "")
+          v.conflict_quotes or "", v.arithmetic or "")
 probes=[
  ("The budget is 500.", ["The budget is 500,000 dollars."], "QUARANTINE"),
  ("The budget is 500.", ["The budget is 500.5 dollars."], "QUARANTINE"),

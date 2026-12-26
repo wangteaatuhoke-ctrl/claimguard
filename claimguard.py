@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""ClaimGuard core — deterministic, stdlib only, no model, no network.
+
+Verdicts per claim:
+  SUPPORTED   verbatim span found in a source (quote shown)
+  CONFLICT    sources disagree on the same numeric fact (both spans shown)
+  NUMBER_OFF  arithmetic in the claim does not recompute (difference shown)
+  QUARANTINE  no verbatim support (incl. paraphrase candidates, flagged)
+"""
+import re, json, sys
+from dataclasses import dataclass, field, asdict
+
+NUM = re.compile(r"\d[\d,]*(?:\.\d+)?%?")
+WORD = re.compile(r"[a-z0-9]+")
+
+def norm(s): return re.sub(r"\s+", " ", s.strip().lower())
+def nums(s): return [float(x.replace(",", "").rstrip("%")) for x in NUM.findall(s)]
+ABBREV = re.compile(r"\b(Dr|Mr|Mrs|Ms|Prof|St)\.\s+")
+def sentences(text):
+    protected = ABBREV.sub(r"\1<dot> ", text.strip())
+    return [s.replace("<dot>", ".").strip()
+            for s in re.split(r"(?<=[.!?])\s+", protected) if s.strip()]
+
+def key_before(sentence, num_span_start):
+    """Subject key = last 3 content words before a number."""
+    words = [w for w in WORD.findall(sentence[:num_span_start].lower())
+             if w not in {"the","a","an","is","are","was","were","of","to","in","on","at","and","or","total","from"}]
+    return " ".join(words[-3:])
+
+
+UNITS={"dollars","dollar","seats","participants","teams","percent","rupiah","usd","people"}
+FUNC={"for","per","the","a","an","of","to","in","on","at","and","or","is","are","total","overall","altogether"}
+def qualifier(text_after):
+    words=[w for w in WORD.findall(text_after.lower()) if w not in UNITS and w not in FUNC]
+    return " ".join(words)
+
+def numeric_facts(sources):
+    """{(key): [(source_idx, value, span_sentence), ...]}"""
+    facts = {}
+    for i, doc in enumerate(sources):
+        for sent in sentences(doc):
+            for m in NUM.finditer(sent):
+                k = key_before(sent, m.start()) + "|" + qualifier(sent[m.end():])
+                if k:
+                    facts.setdefault(k, []).append(
+                        (i, float(m.group().replace(",", "").rstrip("%")), sent))
+    return facts
+
+NEG = {"not","no","never","n't"}
+def find_verbatim(claim, sources):
+    c = norm(claim).rstrip(".!?")
+    claim_neg = bool(set(WORD.findall(c)) & NEG)
+    for i, doc in enumerate(sources):
+        for sent in sentences(doc):
+            ns = norm(sent)
+            m = re.search(r"(?<![a-z0-9.,%-])(?<!\d )" + re.escape(c) + r"(?![a-z0-9%\'\u2019]|[.,-]\d| \d)", ns)
+            if m:
+                before = set(WORD.findall(ns[:m.start()]))
+                raw_before = ns[:m.start()]
+                negated = bool(before & NEG) or "n't" in raw_before or "cannot" in before
+                if negated and not claim_neg:
+                    continue  # negated in source, claim asserts it: no support
+                return i, sent
+    return None
+
+def copula_facts(sources):
+    """{'venue': [(src,'jakarta',span),...]} from 'the venue is jakarta.'"""
+    facts = {}
+    for i, doc in enumerate(sources):
+        for sent in sentences(doc):
+            m = re.match(r"(?:the\s+)?([a-z ]+?)\s+(?:is|are|was|were)\s+([a-z][a-z ]*?)\.?$", norm(sent))
+            if m and not NUM.search(sent):
+                facts.setdefault(m.group(1).strip(), []).append((i, re.sub(r"^(in|on|at)\s+","",m.group(2).strip()), sent))
+    return facts
+
+def overlap(claim, sources):
+    cw = set(WORD.findall(claim.lower())) - {"the","a","an","is","are","of","to","in"}
+    best = (0.0, None, None)
+    for i, doc in enumerate(sources):
+        for sent in sentences(doc):
+            sw = set(WORD.findall(sent.lower()))
+            if cw:
+                score = len(cw & sw) / len(cw)
+                if score > best[0]:
+                    best = (score, i, sent)
+    return best
+
+def check_arithmetic(claim):
+    """'total X from A and B' / 'X% of Y is Z' style recomputation."""
+    low = claim.lower(); ns = nums(claim)
+    if re.search(r"total\s+(?:is\s+)?\d", low) and len(ns) >= 3:
+        total, parts = ns[0], ns[1:]
+        if abs(sum(parts) - total) > 0.01:
+            return {"stated_total": total, "parts": parts,
+                    "recomputed": sum(parts), "difference": round(total - sum(parts), 4)}
+    m = re.search(r"(\d+(?:\.\d+)?)(?:%|\s+percent)\s+of\s+(\d[\d,]*(?:\.\d+)?)\s+is\s+(\d[\d,]*(?:\.\d+)?)", low)
+    if m:
+        pct, base, stated = (float(m.group(1)), float(m.group(2).replace(",", "")),
+                             float(m.group(3).replace(",", "")))
+        recomputed = pct / 100 * base
+        if abs(recomputed - stated) > 0.01:
+            return {"stated_total": stated, "parts": [pct, base],
+                    "recomputed": recomputed, "difference": round(stated - recomputed, 4)}
+    return None
+
+@dataclass
+class Verdict:
+    claim: str
+    verdict: str
+    quote: str = ""
+    source: int = -1
+    conflict_spans: list = field(default_factory=list)
+    arithmetic: dict = field(default_factory=dict)
+    note: str = ""
+
+def check_claim(claim, sources, facts=None):
+    facts = facts if facts is not None else numeric_facts(sources)
+    arith = check_arithmetic(claim)
+    # conflict: claim number for a key, sources disagree on that key
+    for m in NUM.finditer(claim):
+        k = key_before(claim, m.start()) + "|" + qualifier(claim[m.end():])
+        entries = facts.get(k, [])
+        if not entries:
+            base = k.split("|")[0] + "|"
+            entries = [e for kk, vv in facts.items() if kk.startswith(base) for e in vv]
+        values = {v for _, v, _ in entries}
+        srcs = {i for i, _, _ in entries}
+        if len(values) > 1 and len(srcs) > 1:
+            spans = []
+            seen = set()
+            for i, v, sent in entries:
+                if (i, v) not in seen:
+                    seen.add((i, v)); spans.append({"source": i, "value": v, "span": sent})
+            return Verdict(claim, "CONFLICT", conflict_spans=spans,
+                           arithmetic=arith or {},
+                           note=f"sources disagree on '{k}': {sorted(values)}")
+    cm = re.match(r"(?:the\s+)?([a-z ]+?)\s+(?:is|are|was|were)\s+([a-z][a-z ]*?)\.?$", norm(claim))
+    if cm and not NUM.search(claim):
+        entries = copula_facts(sources).get(cm.group(1).strip(), [])
+        vals = {v for _, v, _ in entries}; srcs = {i for i, _, _ in entries}
+        if len(vals) > 1 and len(srcs) > 1:
+            spans = [{"source": i, "value": v, "span": s} for i, v, s in entries]
+            return Verdict(claim, "CONFLICT", conflict_spans=spans,
+                           note=f"sources disagree on '{cm.group(1).strip()}': {sorted(vals)}")
+    hit = find_verbatim(claim, sources)
+    if hit and not arith:
+        return Verdict(claim, "SUPPORTED", quote=hit[1], source=hit[0])
+    if arith:
+        return Verdict(claim, "NUMBER_OFF", arithmetic=arith,
+                       quote=hit[1] if hit else "", source=hit[0] if hit else -1,
+                       note="stated number does not recompute from its own parts")
+    score, i, sent = overlap(claim, sources)
+    note = ("paraphrase candidate (word overlap %.2f) — verbatim span required" % score
+            if score >= 0.6 else "no supporting span in any source")
+    return Verdict(claim, "QUARANTINE", note=note,
+                   quote=sent if score >= 0.6 else "", source=i if score >= 0.6 else -1)
+
+def check_document(draft, sources):
+    facts = numeric_facts(sources)
+    return [check_claim(c, sources, facts) for c in sentences(draft)]
+
+DEMO_DRAFT = ("The program budget is 5000 dollars. The deadline is 8 January. "
+              "The total 120 participants from two groups of 50 and 60 joined. "
+              "Winners are paid by bank wire. The event is held in Jakarta. "
+              "Registration costs nothing for students.")
+DEMO_SOURCES = [
+    "The program budget is 5000 dollars. The deadline is 8 January. "
+    "Winners are paid by bank wire. Registration costs nothing for students.",
+    "The program budget is 3000 dollars. The deadline is 8 January. "
+    "Winners are paid by bank wire.",
+]
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "demo":
+        for v in check_document(DEMO_DRAFT, DEMO_SOURCES):
+            print(json.dumps(asdict(v), ensure_ascii=False))
+    else:
+        data = json.load(sys.stdin)
+        out = [asdict(v) for v in check_document(data["draft"], data["sources"])]
+        print(json.dumps(out, ensure_ascii=False, indent=2))

@@ -1,0 +1,128 @@
+{
+ "cases": [
+  [
+   "The program budget is 5000 dollars.",
+   "CONFLICT"
+  ],
+  [
+   "The deadline is 8 January.",
+   "SUPPORTED"
+  ],
+  [
+   "Winners are paid by bank wire.",
+   "SUPPORTED"
+  ],
+  [
+   "Registration costs nothing for students.",
+   "SUPPORTED"
+  ],
+  [
+   "The venue capacity is 200 seats.",
+   "SUPPORTED"
+  ],
+  [
+   "The event is held in Jakarta.",
+   "QUARANTINE"
+  ],
+  [
+   "The prize includes a free laptop.",
+   "QUARANTINE"
+  ],
+  [
+   "Judges are famous professors from Harvard.",
+   "QUARANTINE"
+  ],
+  [
+   "The total 120 participants from 50 and 60 teams joined.",
+   "NUMBER_OFF"
+  ],
+  [
+   "The total 110 participants from 50 and 60 teams joined.",
+   "QUARANTINE"
+  ],
+  [
+   "20% of 500 is 90.",
+   "NUMBER_OFF"
+  ],
+  [
+   "20% of 500 is 100.",
+   "QUARANTINE"
+  ],
+  [
+   "Students do not pay anything to register.",
+   "QUARANTINE"
+  ],
+  [
+   "Payment to winners happens through bank transfer.",
+   "QUARANTINE"
+  ],
+  [
+   "The program budget is 3000 dollars.",
+   "CONFLICT"
+  ],
+  [
+   "The deadline is 9 January.",
+   "QUARANTINE"
+  ],
+  [
+   "The venue capacity is 300 seats.",
+   "QUARANTINE"
+  ],
+  [
+   "Winners are paid in cash.",
+   "QUARANTINE"
+  ],
+  [
+   "The total 1000 dollars from 400 and 500 was spent.",
+   "NUMBER_OFF"
+  ],
+  [
+   "The deadline is 8 January and winners are paid by bank wire.",
+   "QUARANTINE"
+  ],
+  [
+   "The workshop starts at 9 in the morning.",
+   "SUPPORTED"
+  ],
+  [
+   "Mentors review every finalist project.",
+   "SUPPORTED"
+  ],
+  [
+   "The workshop starts at 10 in the morning.",
+   "QUARANTINE"
+  ],
+  [
+   "Every finalist project gets mentor feedback.",
+   "QUARANTINE"
+  ],
+  [
+   "30% of 200 is 50.",
+   "NUMBER_OFF"
+  ],
+  [
+   "30% of 200 is 60.",
+   "QUARANTINE"
+  ],
+  [
+   "The total 900 dollars from 400 and 500 was spent.",
+   "QUARANTINE"
+  ],
+  [
+   "The venue capacity is 200 seats and the deadline is 8 January.",
+   "QUARANTINE"
+  ],
+  [
+   "Winners receive money through a bank.",
+   "QUARANTINE"
+  ],
+  [
+   "The budget is generous for everyone.",
+   "QUARANTINE"
+  ]
+ ],
+ "sources": [
+  "The program budget is 5000 dollars. The deadline is 8 January. Winners are paid by bank wire. Registration costs nothing for students. The venue capacity is 200 seats. The workshop starts at 9 in the morning. Mentors review every finalist project.",
+  "The program budget is 3000 dollars. The deadline is 8 January. Winners are paid by bank wire. The venue capacity is 200 seats. The workshop starts at 9 in the morning."
+ ]
+}

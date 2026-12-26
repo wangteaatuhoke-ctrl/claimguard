@@ -31,8 +31,28 @@ def key_before(sentence, num_span_start):
 UNITS={"dollars","dollar","seats","participants","teams","percent","rupiah","usd","people"}
 FUNC={"for","per","the","a","an","of","to","in","on","at","and","or","is","are","total","overall","altogether"}
 def qualifier(text_after):
-    words=[w for w in WORD.findall(text_after.lower()) if w not in UNITS and w not in FUNC]
+    words=[w for w in WORD.findall(text_after.lower()) if w not in UNITS and w not in FUNC and w not in {"thousand","million","billion"}]
     return " ".join(words)
+
+MONTHS={"january","february","march","april","may","june","july","august",
+        "september","october","november","december"}
+SCALE={"thousand":1000.0,"million":1000000.0,"billion":1000000000.0}
+WORDNUM={"zero":0,"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"seven":7,
+         "eight":8,"nine":9,"ten":10,"eleven":11,"twelve":12,"thirteen":13,
+         "fourteen":14,"fifteen":15,"sixteen":16,"seventeen":17,"eighteen":18,
+         "nineteen":19,"twenty":20,"thirty":30,"forty":40,"fifty":50,
+         "sixty":60,"seventy":70,"eighty":80,"ninety":90,"hundred":100}
+
+def fact_key(sentence, start, end):
+    """Canonical fact key; '8 January' and 'January 9' share one key."""
+    k = key_before(sentence, start); q = qualifier(sentence[end:])
+    qwords = q.split()
+    if qwords and qwords[0] in MONTHS:
+        return k + "|" + qwords[0]
+    kwords = k.split()
+    if kwords and kwords[-1] in MONTHS:
+        return " ".join(kwords[:-1]) + "|" + kwords[-1]
+    return k + "|" + q
 
 def numeric_facts(sources):
     """{(key): [(source_idx, value, span_sentence), ...]}"""
@@ -40,26 +60,68 @@ def numeric_facts(sources):
     for i, doc in enumerate(sources):
         for sent in sentences(doc):
             for m in NUM.finditer(sent):
-                k = key_before(sent, m.start()) + "|" + qualifier(sent[m.end():])
+                k = fact_key(sent, m.start(), m.end())
+                value = float(m.group().replace(",", "").rstrip("%"))
+                after = WORD.findall(sent[m.end():].lower())
+                if after and after[0] in SCALE:
+                    value *= SCALE[after[0]]
                 if k:
-                    facts.setdefault(k, []).append(
-                        (i, float(m.group().replace(",", "").rstrip("%")), sent))
+                    facts.setdefault(k, []).append((i, value, sent))
+            # number words, incl. compounds: "twenty-five thousand dollars",
+            # "five hundred thousand seats". Requires a unit or scale tail.
+            words = list(re.finditer(r"[a-z]+", sent.lower()))
+            j = 0
+            while j < len(words):
+                if words[j].group() not in WORDNUM and words[j].group() not in SCALE:
+                    j += 1; continue
+                total, current, end, k, saw_scale = 0.0, 0.0, words[j].end(), j, False
+                while k < len(words):
+                    w = words[k].group()
+                    if w in WORDNUM and WORDNUM[w] < 100:
+                        current += WORDNUM[w]
+                    elif w == "hundred":
+                        current = max(current, 1) * 100
+                    elif w in SCALE:
+                        total += max(current, 1) * SCALE[w]; current = 0.0; saw_scale = True
+                    else:
+                        break
+                    end = words[k].end(); k += 1
+                value = total + current
+                tail = words[k].group() if k < len(words) else ""
+                if value and (tail in UNITS or saw_scale):
+                    key = fact_key(sent, words[j].start(), end)
+                    facts.setdefault(key, []).append((i, value, sent))
+                j = max(k, j + 1)
     return facts
 
 NEG = {"not","no","never","n't"}
 def find_verbatim(claim, sources):
+    """Whole-sentence verbatim only.
+
+    A proper substring is NOT support: dropping a qualifier ("for students",
+    "if they submit tax forms", "until 8 January") or an attribution frame
+    ("critics claim ... but officials deny it") widens the claim beyond its
+    quote. Fail-closed: the claim must equal a full source sentence after
+    case/whitespace normalization (terminal punctuation ignored).
+    """
     c = norm(claim).rstrip(".!?")
-    claim_neg = bool(set(WORD.findall(c)) & NEG)
+    restrictive = ("only", "if ", "unless", "until", "for ", "when ", "provided")
     for i, doc in enumerate(sources):
-        for sent in sentences(doc):
-            ns = norm(sent)
-            m = re.search(r"(?<![a-z0-9.,%-])(?<!\d )" + re.escape(c) + r"(?![a-z0-9%\'\u2019]|[.,-]\d| \d)", ns)
-            if m:
-                before = set(WORD.findall(ns[:m.start()]))
-                raw_before = ns[:m.start()]
-                negated = bool(before & NEG) or "n't" in raw_before or "cannot" in before
-                if negated and not claim_neg:
-                    continue  # negated in source, claim asserts it: no support
+        sents = sentences(doc)
+        for idx, sent in enumerate(sents):
+            if norm(sent).rstrip(".!?") != c:
+                continue
+            neighbours = [sents[idx-1] if idx else "", sents[idx+1] if idx+1 < len(sents) else ""]
+            blocked = False
+            for nb in neighbours:
+                n = norm(nb).rstrip(".!?")
+                # qualifier spilled into a neighbouring sentence, fragment or
+                # not: "Students only." / "Offer valid until 8 January."
+                markers = restrictive + ("valid", "required", "applies to",
+                                         "subject to", " only")
+                if n and any(mk in n for mk in markers):
+                    blocked = True
+            if not blocked:
                 return i, sent
     return None
 
@@ -93,7 +155,13 @@ def check_arithmetic(claim):
         if abs(sum(parts) - total) > 0.01:
             return {"stated_total": total, "parts": parts,
                     "recomputed": sum(parts), "difference": round(total - sum(parts), 4)}
-    m = re.search(r"(\d+(?:\.\d+)?)(?:%|\s+percent)\s+of\s+(\d[\d,]*(?:\.\d+)?)\s+is\s+(\d[\d,]*(?:\.\d+)?)", low)
+    m2 = re.search(r"\b(in total|comprising|consisting of)\b", low)
+    if m2 and len(ns) >= 3:
+        total, parts = ns[0], ns[1:]
+        if abs(sum(parts) - total) > 0.01:
+            return {"stated_total": total, "parts": parts,
+                    "recomputed": sum(parts), "difference": round(total - sum(parts), 4)}
+    m = re.search(r"(\d+(?:\.\d+)?)(?:%|\s+percent)\s+of\s+(\d[\d,]*(?:\.\d+)?)\s+(?:is|equals)\s+(\d[\d,]*(?:\.\d+)?)", low)
     if m:
         pct, base, stated = (float(m.group(1)), float(m.group(2).replace(",", "")),
                              float(m.group(3).replace(",", "")))
@@ -116,16 +184,20 @@ class Verdict:
 def check_claim(claim, sources, facts=None):
     facts = facts if facts is not None else numeric_facts(sources)
     arith = check_arithmetic(claim)
-    # conflict: claim number for a key, sources disagree on that key
-    for m in NUM.finditer(claim):
-        k = key_before(claim, m.start()) + "|" + qualifier(claim[m.end():])
+    # conflict: claim number for a key, sources disagree on that key.
+    # Digit claims scan directly; word-number claims ("five thousand
+    # dollars") reuse numeric_facts on the claim itself for their keys.
+    claim_keys = [fact_key(claim, m.start(), m.end()) for m in NUM.finditer(claim)]
+    if not claim_keys:
+        claim_keys = list(numeric_facts([claim]).keys())
+    for k in claim_keys:
         entries = facts.get(k, [])
         if not entries:
             base = k.split("|")[0] + "|"
             entries = [e for kk, vv in facts.items() if kk.startswith(base) for e in vv]
         values = {v for _, v, _ in entries}
         srcs = {i for i, _, _ in entries}
-        if len(values) > 1 and len(srcs) > 1:
+        if len(values) > 1:
             spans = []
             seen = set()
             for i, v, sent in entries:
@@ -138,7 +210,7 @@ def check_claim(claim, sources, facts=None):
     if cm and not NUM.search(claim):
         entries = copula_facts(sources).get(cm.group(1).strip(), [])
         vals = {v for _, v, _ in entries}; srcs = {i for i, _, _ in entries}
-        if len(vals) > 1 and len(srcs) > 1:
+        if len(vals) > 1:
             spans = [{"source": i, "value": v, "quote": s} for i, v, s in entries]
             return Verdict(claim, "CONFLICT", conflict_quotes=spans,
                            note=f"sources disagree on '{cm.group(1).strip()}': {sorted(vals)}")

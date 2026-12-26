@@ -4,8 +4,8 @@ AI-assisted drafts invent facts: claims, numbers, and dates that are not in
 their sources. ClaimGuard checks a draft against its source documents and
 gives every claim a verdict with evidence:
 
-- **SUPPORTED** — a verbatim quote was found in a source; the quote is shown.
-- **CONFLICT** — two sources disagree on the same fact; both quotes are shown
+- **SUPPORTED** — the claim equals a full source sentence verbatim; the quote is shown. A substring that drops a qualifier or condition is not support.
+- **CONFLICT** — sources (or one source internally) disagree on the same fact; both quotes are shown
   side by side, never silently resolved.
 - **NUMBER_OFF** — the claim's arithmetic does not recompute (totals from
   parts, percentages from a base); the difference is shown.
@@ -74,9 +74,13 @@ only once spans are visible in the dashboard.
 
 - True paraphrases are quarantined (fail-closed by design).
 - Compound claims (two facts, one sentence) are not split atomically yet.
-- Conflicts inside a single source are not detected.
+- Conflicts are keyed on the same subject wording; a fact restated with a
+  different subject ("funding totals" vs "budget is", "location" vs
+  "venue") is not yet matched as the same fact.
 - Number formats are not canonicalized (`5,000` vs `5000` quarantines,
   the safe direction).
+- Arithmetic recomputation covers total/from, in-total/comprising, and
+  percent-of phrasings; other phrasings are not recomputed yet.
 - Claim splitting is sentence splitting only; no model splits claims
   in this commit, and verdicts stay deterministic.
 

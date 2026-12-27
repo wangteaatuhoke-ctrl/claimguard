@@ -1,0 +1,26 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<title>ClaimGuard — live demo</title>
+<style>body{font-family:Inter,system-ui,sans-serif;background:#062a6e;color:#fff;margin:0;padding:32px}
+h1{margin:0}.y{color:#ffc400}textarea{width:100%;height:90px;border-radius:8px;padding:10px}
+button{background:#ffc400;border:0;padding:12px 22px;border-radius:8px;font-weight:800;cursor:pointer}
+.card{background:#fff;color:#0f172a;border-radius:10px;padding:14px;margin:10px 0}
+b.SUPPORTED{color:#15803d}b.CONFLICT{color:#b91c1c}b.NUMBER_OFF{color:#b45309}b.QUARANTINE{color:#6d28d9}</style>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script></head><body>
+<h1>Claim<span class="y">Guard</span></h1><p>No quote, no claim. Runs entirely in your browser (Pyodide), no server.</p>
+<label>Draft</label><textarea id="draft"></textarea>
+<label>Source 1</label><textarea id="s1"></textarea>
+<label>Source 2</label><textarea id="s2"></textarea>
+<button id="run" disabled>Loading Python…</button><div id="out"></div>
+<script>
+let py;
+async function main(){py=await loadPyodide();const code=await(await fetch('claimguard.py')).text();
+py.runPython(code);document.getElementById('draft').value=py.globals.get('DEMO_DRAFT');
+const src=py.globals.get('DEMO_SOURCES').toJs();document.getElementById('s1').value=src[0];
+document.getElementById('s2').value=src[1];const b=document.getElementById('run');
+b.disabled=false;b.textContent='Check claims';}
+document.getElementById('run').onclick=()=>{py.globals.set('draft',document.getElementById('draft').value);
+py.globals.set('sources',[document.getElementById('s1').value,document.getElementById('s2').value]);
+const rows=JSON.parse(py.runPython("import json;from dataclasses import asdict;json.dumps([asdict(v) for v in check_document(draft,sources)])"));
+const out=document.getElementById('out');out.textContent='';rows.forEach(r=>{const c=document.createElement('div');c.className='card';const b=document.createElement('b');b.className=r.verdict;b.textContent=r.verdict+' ';c.append(b,document.createTextNode(r.claim),document.createElement('br'));const sm=document.createElement('small');sm.textContent=r.quote||r.note||'';c.append(sm);out.append(c);});};
+main().catch(e=>{document.getElementById('run').textContent='Failed to load Python runtime - check connection and reload.';});
+</script></body></html>

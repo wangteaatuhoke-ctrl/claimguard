@@ -23,6 +23,7 @@ python3 app.py          # local demo UI at http://127.0.0.1:8765
 python3 lab.py          # labeled eval set + regression probes + demo
 python3 metrics.py      # per-verdict precision/recall
 python3 export_evals.py  # local harness JSON to stdout
+python3 probe_feedback_loop.py  # defensive feedback-loop probe, 33 checks
 python3 agent_loop.py    # agent loop: publish / correct / escalate
 ```
 
@@ -79,6 +80,7 @@ only once spans are visible in the dashboard.
 
 ## Known limits
 
+- ClaimGuard checks provenance against sources the caller supplies and trusts; it is not an indirect-injection filter, so a poisoned source supplied by the caller can still support an identical claim.
 - True paraphrases are quarantined (fail-closed by design).
 - Compound claims (two facts, one sentence) are not split atomically yet.
 - Conflicts are keyed on the same subject wording; a fact restated with a

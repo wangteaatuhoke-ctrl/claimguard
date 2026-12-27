@@ -35,9 +35,9 @@ a NUMBER_OFF (total 120 from 50 and 60, difference 10), a QUARANTINE
 
 ClaimGuard is the verifier tool in an agent loop: an LLM generator drafts
 claims, ClaimGuard checks each claim against its sources, SUPPORTED claims
-proceed, and QUARANTINE or CONFLICT verdicts trigger a generator retry or
+proceed, and QUARANTINE or CONFLICT verdicts are designed to trigger a generator retry or
 escalation to a human with both quotes shown. The verdict path itself has
-no model, so the guardrail cannot hallucinate its own support.
+no model, so the guardrail has no model to invent support with (known limit: a denial sentence before a quoted sentence is not yet detected).
 
 ## How it does not hallucinate
 

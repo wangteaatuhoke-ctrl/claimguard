@@ -111,6 +111,8 @@ def find_verbatim(claim, sources):
         for idx, sent in enumerate(sents):
             if norm(sent).rstrip(".!?") != c:
                 continue
+            if sent.rstrip()[-1:] in "?!":
+                continue  # a question/exclamation is not a factual assertion
             neighbours = [sents[idx-1] if idx else "", sents[idx+1] if idx+1 < len(sents) else ""]
             blocked = False
             for nb in neighbours:
@@ -118,7 +120,12 @@ def find_verbatim(claim, sources):
                 # qualifier spilled into a neighbouring sentence, fragment or
                 # not: "Students only." / "Offer valid until 8 January."
                 markers = restrictive + ("valid", "required", "applies to",
-                                         "subject to", " only")
+                                         "subject to", " only", "limited",
+                                         "except", "excluding", "deny",
+                                         "denies", "claim the following",
+                                         "monday", "tuesday", "wednesday",
+                                         "thursday", "friday", "saturday",
+                                         "sunday")
                 if n and any(mk in n for mk in markers):
                     blocked = True
             if not blocked:
@@ -161,6 +168,14 @@ def check_arithmetic(claim):
         if abs(sum(parts) - total) > 0.01:
             return {"stated_total": total, "parts": parts,
                     "recomputed": sum(parts), "difference": round(total - sum(parts), 4)}
+    mp = re.search(r"(\d[\d,]*(?:\.\d+)?)\s+plus\s+(\d[\d,]*(?:\.\d+)?)\s+equals\s+(\d[\d,]*(?:\.\d+)?)", low)
+    if mp:
+        a, b, stated = (float(mp.group(1).replace(",", "")),
+                        float(mp.group(2).replace(",", "")),
+                        float(mp.group(3).replace(",", "")))
+        if abs(a + b - stated) > 0.01:
+            return {"stated_total": stated, "parts": [a, b],
+                    "recomputed": a + b, "difference": round(stated - (a + b), 4)}
     m = re.search(r"(\d+(?:\.\d+)?)(?:%|\s+percent)\s+of\s+(\d[\d,]*(?:\.\d+)?)\s+(?:is|equals)\s+(\d[\d,]*(?:\.\d+)?)", low)
     if m:
         pct, base, stated = (float(m.group(1)), float(m.group(2).replace(",", "")),
@@ -214,6 +229,17 @@ def check_claim(claim, sources, facts=None):
             spans = [{"source": i, "value": v, "quote": s} for i, v, s in entries]
             return Verdict(claim, "CONFLICT", conflict_quotes=spans,
                            note=f"sources disagree on '{cm.group(1).strip()}': {sorted(vals)}")
+    # negated restatement of the claim's own number in any source = conflict
+    claim_nums = set(nums(claim))
+    if claim_nums:
+        for i, doc in enumerate(sources):
+            for sent in sentences(doc):
+                if (set(nums(sent)) & claim_nums
+                        and re.search(r"\b(not|never|no longer)\b", sent.lower())
+                        and norm(sent).rstrip(".!?") != norm(claim).rstrip(".!?")):
+                    return Verdict(claim, "CONFLICT",
+                                   conflict_quotes=[{"source": i, "value": sorted(claim_nums)[0], "quote": sent}],
+                                   note="a source negates the claimed number")
     hit = find_verbatim(claim, sources)
     if hit and not arith:
         return Verdict(claim, "SUPPORTED", quote=hit[1], source=hit[0])

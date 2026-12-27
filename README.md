@@ -15,13 +15,15 @@ No quote, no claim.
 
 ## Run it
 
-The demo UI is local only (not hosted). (no install, Python 3.10+ standard library only)
+Live demo (Pyodide, runs in your browser, no server): https://wangteaatuhoke-ctrl.github.io/claimguard/
+The same demo also runs locally (no install, Python 3.10+ standard library only):
 
 ```bash
 python3 app.py          # local demo UI at http://127.0.0.1:8765
 python3 lab.py          # labeled eval set + regression probes + demo
 python3 metrics.py      # per-verdict precision/recall
 python3 export_evals.py  # local harness JSON to stdout
+python3 agent_loop.py    # agent loop: publish / correct / escalate
 ```
 
 On Windows, use `python` instead of `python3` if `python3` opens the
@@ -33,10 +35,15 @@ a NUMBER_OFF (total 120 from 50 and 60, difference 10), a QUARANTINE
 
 ## Agent design
 
-ClaimGuard is the verifier tool in an agent loop: an LLM generator drafts
-claims, ClaimGuard checks each claim against its sources, SUPPORTED claims
-proceed, and QUARANTINE or CONFLICT verdicts are designed to trigger a generator retry or
-escalation to a human with both quotes shown. The verdict path itself has
+ClaimGuard is the verifier tool in an agent loop, and the loop runs in
+`agent_loop.py`: a generator drafts claims, ClaimGuard checks each claim
+against its sources, SUPPORTED claims are published with their quotes,
+NUMBER_OFF is returned to the drafter with the recomputed value, and
+CONFLICT or QUARANTINE stops publication and escalates to a human with
+the evidence shown (demo run: 3 published, 1 corrected, 2 escalated).
+The demo generator is a fixed stub standing in for an LLM drafter; in
+production the drafter is the agent's model and ClaimGuard is its tool,
+with a generator retry designed to trigger from the returned evidence. The verdict path itself has
 no model, so the guardrail has no model to invent support with (known limit: a denial sentence before a quoted sentence is not yet detected).
 
 ## How it does not hallucinate

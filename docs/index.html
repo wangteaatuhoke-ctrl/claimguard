@@ -14,7 +14,7 @@ b.SUPPORTED{color:#15803d}b.CONFLICT{color:#b91c1c}b.NUMBER_OFF{color:#b45309}b.
 <script>
 let py;
 async function main(){py=await loadPyodide();const code=await(await fetch('claimguard.py')).text();
-py.runPython(code);document.getElementById('draft').value=py.globals.get('DEMO_DRAFT');
+py.globals.set('__name__','claimguard');py.runPython(code);document.getElementById('draft').value=py.globals.get('DEMO_DRAFT');
 const src=py.globals.get('DEMO_SOURCES').toJs();document.getElementById('s1').value=src[0];
 document.getElementById('s2').value=src[1];const b=document.getElementById('run');
 b.disabled=false;b.textContent='Check claims';}

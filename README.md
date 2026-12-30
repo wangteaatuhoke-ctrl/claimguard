@@ -34,7 +34,7 @@ guards whether a report's claims may be published at all.
 ## Run it
 
 Live demo (Pyodide, runs in your browser, no server): https://wangteaatuhoke-ctrl.github.io/claimguard/
-Demo video (unlisted, 2:40): https://youtu.be/-uJQlHMi9d8
+Demo video (unlisted, 3:04): https://youtu.be/lSSy-AURVI8
 The same demo also runs locally (no install, Python 3.10+ standard library only):
 
 ```bash

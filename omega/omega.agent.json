@@ -1,0 +1,95 @@
+{
+  "id": "claimguard-omega",
+  "name": "Claimguard Omega",
+  "instructions": "Research agent. Draft claims, then call claimguard_check with only the draft (trusted sources are fixed by the caller; never send sources). Publish only SUPPORTED claims with their verbatim quote, exactly as checked. Return NUMBER_OFF to the drafter with the recomputed value. Stop and escalate CONFLICT or QUARANTINE to a human with both quotes. Never publish a claim without a verbatim quote.",
+  "model": "echo",
+  "description": "ClaimGuard research agent on Omega: no quote, no claim.",
+  "modalities": [
+    "text"
+  ],
+  "tools": [
+    "claimguard_check"
+  ],
+  "skills": [
+    "approval-aware-execution"
+  ],
+  "handoffs": [
+    "human-reviewer"
+  ],
+  "handoffPolicies": [
+    {
+      "toAgentId": "human-reviewer",
+      "purpose": "Route work to a peer when the current agent reaches that specialty boundary.",
+      "trustLevel": "review_required",
+      "requireApproval": true,
+      "budget": {
+        "maxDurationMs": 120000,
+        "maxModelCalls": 8,
+        "maxToolCalls": 6
+      },
+      "expectedEvidence": [
+        "handoff_reason",
+        "context_summary",
+        "peer_result"
+      ]
+    }
+  ],
+  "memory": {
+    "enabled": true,
+    "scopes": [
+      "agent",
+      "workspace"
+    ],
+    "kinds": [
+      "semantic",
+      "procedural",
+      "episodic"
+    ],
+    "topK": 8,
+    "contextBudget": 1200,
+    "writeUserMessages": true,
+    "writeAssistantMessages": true,
+    "tags": [
+      "enterprise",
+      "governed"
+    ]
+  },
+  "learning": {
+    "mode": "supervised",
+    "minConfidence": 0.78,
+    "promoteAfter": 3,
+    "scopes": [
+      "agent",
+      "workspace"
+    ],
+    "reviewRequiredFor": [
+      "safety",
+      "procedure",
+      "external-action"
+    ]
+  },
+  "guardrails": [
+    {
+      "id": "no-secrets",
+      "description": "Never reveal credentials, raw tokens, private keys, or hidden system data.",
+      "severity": "block",
+      "builtin": "secrets"
+    },
+    {
+      "id": "approval-for-external-actions",
+      "description": "Require explicit approval before external side effects, commitments, sends, deletes, purchases, or policy-sensitive changes.",
+      "severity": "warn"
+    }
+  ],
+  "sandbox": {
+    "mode": "local",
+    "root": ".omega/workspace",
+    "network": "none",
+    "timeoutMs": 60000,
+    "inheritEnv": false,
+    "commandAllowlist": [
+      "node",
+      "python3"
+    ]
+  }
+}

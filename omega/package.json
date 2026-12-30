@@ -1,0 +1,23 @@
+{
+  "name": "claimguard-omega",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "validate": "omega validate --spec omega.agent.json --json",
+    "run": "omega run --spec omega.agent.json --input hello",
+    "tool-test": "tsx tool-test.ts",
+    "scripted-test": "tsx scripted-test.ts",
+    "sdk": "tsx quickstart.ts",
+    "live": "tsx live-agent.ts",
+    "adversarial-test": "tsx adversarial-test.ts"
+  },
+  "dependencies": {
+    "@future-agi/omega": "1.7.0",
+    "@future-agi/omega-core": "1.7.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "@types/node": "^22.15.21"
+  }
+}

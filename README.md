@@ -34,7 +34,7 @@ guards whether a report's claims may be published at all.
 ## Run it
 
 Live demo (Pyodide, runs in your browser, no server): https://wangteaatuhoke-ctrl.github.io/claimguard/
-Demo video (unlisted, 3:04): https://youtu.be/lSSy-AURVI8
+Demo video (unlisted, 3:24): https://youtu.be/jyIrbigaXAU
 The same demo also runs locally (no install, Python 3.10+ standard library only):
 
 ```bash
@@ -148,10 +148,15 @@ Documents are data, not instructions: sources may be strings or
 {text,id,title,date,url} objects; build_check_request separates the fixed
 system policy (no document text in it) from the claim and sources labeled
 role untrusted_data. Instruction-shaped source sentences (ignore previous
-instructions, System:/Developer: labels, verdict commands, reveal-prompt,
-always-approve) are dropped before fact/verbatim scanning and recorded in
-injection_flags; fact sentences in the same document are still checked as
-data, an instruction-shaped claim is QUARANTINE, and a document of only
+instructions, System:/Developer:/Assistant: role labels, checker-role
+assignment, asserted verdicts, already-verified / no-need-to-verify,
+verdict commands, reveal-prompt, always-approve) are dropped before
+fact/verbatim scanning and recorded in injection_flags; authority/
+self-certification patterns taint the document as sole support (a clean
+second source with the same sentence or a strict numeric equivalent
+rescues it), while a plain instruction sentence is stripped and fact
+sentences in the same document are still checked as data, an
+instruction-shaped claim is QUARANTINE, and a document of only
 instructions cannot support itself. Each result carries sources_meta
 (id/title/date/url/role, sha256 of the exact bytes received, chars,
 injection_flags; hash meaning: consistency of checked bytes, not truth).
@@ -166,7 +171,7 @@ placeholder and each pair equal after format/unit/scale conversion
 (1,000=1000, 1.5 million=1500000, 50%=1/2=0.5, $500=500 dollars,
 1.5 km=1500 m, 8 January 2027=2027-01-08, about 1500 vs 1496 only with an
 explicit approx marker); different values/scales/currencies (no FX),
-missing units, non-canonical forms (fullwidth digits, 05000, 500,0) and
+missing units, non-canonical forms (fullwidth digits, 05000) and
 wrong arithmetic (groups-of, fraction-of, twice) do not pass.
 Explicit correction/retraction wording targeting the claim blocks at any
 distance, a newer-dated correction makes CONFLICT, and a stale correction
@@ -195,6 +200,37 @@ Separately, 22 hard-coded regression probes in lab.py pass 22/22
 probe_dalam_28des.py 3330 PASS lines, FAILS [], fuzz2000 crashes=0
 bypass=0 equiv_allowed=1; review probe probe_ulasan_30des.py 114/114;
 chain probe 44/44, attack probe 20/20, mutation probe 464 with 0 bypass.
+
+Judge-style check, 31 Dec 2026 (honest, not a clean sweep): on a separate
+46-case judge-style set the checker scored 39/46 correct, with 0
+false-publish and 7 false-quarantine/block cases
+(K14, K16, K17, K18, E08, E15, E16 — true paraphrase/arithmetic wording
+the verbatim fail-closed design still quarantines). That remainder
+is open, not claimed fixed; 0 false-publish on this set is not a proof
+for unseen paraphrase injections outside the pattern families. The same
+build still passes lab 52/52, review probe 114/114, adversarial agent
+23/23, and checkpoint regression 29/29. Fixes behind the 31 Dec numbers:
+explicit-retraction supersession (valid_at/invalid_at on the
+replacement/retired value; a separate document dated the same day as the
+correction has no proven order, so that conflict stays live instead of
+publishing on an assumed order), authority/self-certification injection
+taint (role labels incl. Assistant:, checker-role assignment, asserted
+verdicts, already-verified / no-need-to-verify, and homoglyph disguise:
+single tainted support quarantines unless a clean source carries the
+same verbatim sentence or a strict numeric equivalent; a plain
+instruction sentence is stripped and the remaining verbatim facts still
+stand), power units (W/kW/MW/GW), narrow decimal comma (1,5 and 12,25
+are decimals; 1,200 stays thousands, but a separator swap 1,200 vs 1.200
+is never silently equivalent — each convention reads the other form as
+1.2, so that pair quarantines), and cross-source compound support only
+when clauses are uniquely partitioned across different sources. Live rerun of the
+judge task, 31 Dec 2026, free model, reported cost 0: 4 of 5 budgeted
+calls, zero finish_reason=length, and the repaired draft was published
+(deadline, bank-wire payment, free student registration) after the
+conflicting grant claim was removed. The length-recovery ladder itself
+was proven on a fake transport (12/12), not triggered live; one free
+model and one task, so other providers may still ignore the reasoning
+cap — the ladder and fail-closed escalation bound the budget either way.
 
 ## Future AGI
 

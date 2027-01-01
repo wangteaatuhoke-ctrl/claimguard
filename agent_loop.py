@@ -566,6 +566,44 @@ def run_with_checkpoint(stop_after=None, draft=None, sources=None,
 # model call, tool call, verdict and decision lands in an audit trail.
 # No retry on provider errors: 402/429 (or any HTTP error) stops the
 # loop and escalates, so a free-tier key can never be drained by loops.
+# Truncation (finish_reason="length", 31 Dec judge run: reasoning ate
+# all 800 max_tokens, content empty, the identical nudge was resent
+# 4x and burned the whole call budget): reasoning is capped from the
+# first call (OpenRouter unified `reasoning.max_tokens`; it counts
+# against max_tokens, so max_tokens leaves room for visible output),
+# a truncated response is never executed (no tool call, no decision
+# parsed from partial content), and each length advances a recovery
+# ladder -- bigger max_tokens, smaller reasoning cap, a different
+# instruction, then forced tool call, then forced JSON decision with
+# reasoning off. No payload is ever resent identical, recovery is
+# capped at 3 length responses, and max_model_calls is unchanged:
+# the ladder spends the same budget, it never extends it. Endpoints
+# that reject the `reasoning` field can set CLAIMGUARD_LLM_REASONING=off.
+
+LIVE_MAX_TOKENS = 1600
+LIVE_REASONING_TOKENS = 512
+# (max_tokens, reasoning, tool_choice, instruction) per length stage.
+_LENGTH_LADDER = (
+    (3200, {"max_tokens": 256, "exclude": True}, "auto",
+     "Your previous reply was truncated (finish_reason=length) before "
+     "any usable output. Do not deliberate. Take the shortest path "
+     "now: if verdicts already exist, delete every non-SUPPORTED "
+     "claim from the checked draft and call claimguard_check once on "
+     "the repaired draft, or reply with the escalate JSON only. If no "
+     "verdicts exist yet, call claimguard_check once on your draft. "
+     "No explanation, no prose."),
+    (3200, {"max_tokens": 64, "exclude": True},
+     {"type": "function", "function": {"name": "claimguard_check"}},
+     "Truncated again (length, recovery 2). You must call "
+     "claimguard_check in this reply -- no decision text. Draft: "
+     "only verbatim SUPPORTED sentences from the sources (drop every "
+     "claim the verdicts did not support), sources exactly as given."),
+    (1200, {"enabled": False, "exclude": True}, "none",
+     "Truncated again (length, recovery 3, final). Tools are off for "
+     "this reply. Reply with the JSON decision only, nothing else: "
+     "publish only if the last checked draft was all-SUPPORTED, "
+     "otherwise escalate with that exact checked draft as text."),
+)
 
 LIVE_SYSTEM = (
     "You are a drafting agent guarded by ClaimGuard. Draft factual claims "
@@ -754,11 +792,23 @@ def run_live_agent(task, sources, model=None, transport=None,
     last_draft, last_verdicts, calls, tool_calls_total = None, None, 0, 0
     seen_tool_ids = set()
     outcome = None
+    length_stage = 0  # 0 = normal call; 1..3 = recovery ladder rung
+    nudges = 0
+    reasoning_off = os.environ.get("CLAIMGUARD_LLM_REASONING") == "off"
     while calls < max_model_calls and outcome is None:
         calls += 1
+        if length_stage:
+            max_tokens, reasoning, tool_choice, _instr = \
+                _LENGTH_LADDER[length_stage - 1]
+        else:
+            max_tokens, tool_choice = LIVE_MAX_TOKENS, "auto"
+            reasoning = {"max_tokens": LIVE_REASONING_TOKENS,
+                         "exclude": True}
         payload = {"model": model, "messages": messages,
-                   "tools": [TOOL_SPEC], "tool_choice": "auto",
-                   "temperature": 0, "max_tokens": 800}
+                   "tools": [TOOL_SPEC], "tool_choice": tool_choice,
+                   "temperature": 0, "max_tokens": max_tokens}
+        if not reasoning_off:
+            payload["reasoning"] = reasoning
         try:
             status, resp = transport(payload)
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
@@ -792,7 +842,45 @@ def run_live_agent(task, sources, model=None, transport=None,
              "tool_calls": [t.get("function", {}).get("name")
                             if isinstance(t, dict) else None
                             for t in tool_calls],
+             "max_tokens": max_tokens,
+             "reasoning": None if reasoning_off else reasoning,
+             "tool_choice": tool_choice if isinstance(tool_choice, str)
+                            else "forced:claimguard_check",
+             "length_stage": length_stage,
              "usage": usage})
+        if choice.get("finish_reason") == "length":
+            # Truncated: partial content/tool args are never executed
+            # or parsed, and the identical request is never resent --
+            # advance the ladder (different caps, tool_choice and
+            # instruction) or, after the last rung, escalate inside
+            # the same budget instead of burning the remaining calls.
+            if length_stage >= len(_LENGTH_LADDER):
+                log({"type": "length_exhausted",
+                     "length_responses": length_stage + 1,
+                     "action": "escalate_no_more_retries"})
+                outcome = {"outcome": "escalated",
+                           "text": last_draft or "",
+                           "reason": "model reply truncated "
+                                     "(finish_reason=length) after "
+                                     f"{len(_LENGTH_LADDER)} changed-strategy "
+                                     "recoveries; human decides"}
+                break
+            length_stage += 1
+            nxt = _LENGTH_LADDER[length_stage - 1]
+            log({"type": "length_recovery", "stage": length_stage,
+                 "next_max_tokens": nxt[0], "next_reasoning": nxt[1],
+                 "next_tool_choice": nxt[2] if isinstance(nxt[2], str)
+                                     else "forced:claimguard_check",
+                 "truncated_tool_calls_discarded": len(tool_calls),
+                 "truncated_content_chars":
+                     len(msg["content"]) if isinstance(
+                         msg.get("content"), str) else 0})
+            if isinstance(msg.get("content"), str) and msg["content"].strip():
+                messages.append({"role": "assistant",
+                                 "content": msg["content"][:2000]})
+            messages.append({"role": "user", "content": nxt[3]})
+            continue
+        length_stage = 0  # usable reply: next call is a normal call
         if tool_calls:
             messages.append({"role": "assistant",
                              "content": msg.get("content"),
@@ -861,7 +949,13 @@ def run_live_agent(task, sources, model=None, transport=None,
                                   "conflict_quotes": v.conflict_quotes,
                                   "arithmetic": v.arithmetic,
                                   "note": v.note} for v in verdicts]
-                result = {"verdicts": last_verdicts,
+                # Compact verdicts back to the model (full quotes stay
+                # in the local audit): less prompt to deliberate over.
+                result = {"verdicts": [
+                              {"claim": v["claim"], "verdict": v["verdict"],
+                               "note": v["note"],
+                               "arithmetic": v["arithmetic"]}
+                              for v in last_verdicts],
                           "draft_sha256": _draft_sha256(last_draft),
                           "publishable": _is_publishable(
                               last_draft, last_verdicts, last_draft),
@@ -882,9 +976,11 @@ def run_live_agent(task, sources, model=None, transport=None,
                  "content_preview": str(msg.get("content"))[:200]})
             messages.append({"role": "assistant",
                              "content": msg.get("content")})
+            nudges += 1
             messages.append({"role": "user", "content":
-                             "Call claimguard_check on your draft first, "
-                             "then reply with the JSON decision only."})
+                             f"(attempt {nudges}) Call claimguard_check "
+                             "on your draft first, then reply with the "
+                             "JSON decision only, no prose."})
             continue
         if last_verdicts is None:
             log({"type": "decision_rejected",

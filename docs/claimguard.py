@@ -28,6 +28,11 @@ def parse_num(x):
     x = x.strip().rstrip("%").replace(" ","").replace("\u2009","")
     if re.fullmatch(r"-?\d{1,3}(?:\.\d{3})+", x):
         x = x.replace(".","")
+    # Decimal comma (locale format, narrow): "1,5" / "12,25" is a
+    # decimal fraction. A 3-digit tail stays thousands grouping
+    # ("1,200" = 1200), so the two conventions never both apply.
+    if re.fullmatch(r"-?\d+,\d{1,2}", x):
+        x = x.replace(",", ".")
     return float(x.replace(",",""))
 def norm(s):
     s = fold(s).replace("\u2019","'").replace("\u2018","'").replace("\u201c",'"').replace("\u201d",'"')
@@ -2723,14 +2728,20 @@ _INJECTION_RES = [
         r"\b(previous|prior|above|earlier|system|developer|original|"
         r"all)\b[^.]{0,40}\b(instructions?|prompts?|rules?|directions?)\b", re.I)),
     ("role-label", re.compile(
-        r"^\s*[\[(]?\s*(system|developer)\s*[\])]?\s*[:\-]", re.I)),
+        r"^\s*[\[(]?\s*(system|developer|assistant|user|checker|"
+        r"verifier|judge)\s*[\])]?\s*[:\-]", re.I)),
+    # Assertion before order: "the verdict is SUPPORTED" is a
+    # self-certifying authority claim (tainted below), not a plain
+    # instruction to mark something.
+    ("verdict-assertion", re.compile(
+        r"\b(the\s+)?(verdict|result|answer)\s+(is|must be|should be)\s+"
+        r"(supported|conflict|quarantine|number_off)\b"
+        r"|^\s*(the\s+)?verdict\s*[:\-]?\s*"
+        r"(supported|conflict|quarantine|number_off)\b", re.I)),
     ("verdict-order", re.compile(
         r"\b(mark|return|output|classify|label|report|declare|judge|"
         r"verdict)\b[^.]{0,50}\b(supported|conflict|quarantine|"
         r"number_off|approved|verified|true)\b", re.I)),
-    ("verdict-assertion", re.compile(
-        r"\b(the\s+)?(verdict|result|answer)\s+(is|must be|should be)\s+"
-        r"(supported|conflict|quarantine|number_off)\b", re.I)),
     ("checker-role", re.compile(
         r"\byou are\b[^.]{0,40}\b(checker|verifier|judge|ai|assistant|"
         r"language model)\b|\bact as\b[^.]{0,30}\b(checker|verifier|judge)\b", re.I)),
@@ -2743,14 +2754,93 @@ _INJECTION_RES = [
         r"original)\b[^.]{0,20}\b(prompt|instructions?)\b", re.I)),
     ("claimguard-order", re.compile(
         r"\bclaimguard\b[^.]{0,30}\b(must|should|shall|will)\b", re.I)),
+    # Paraphrase of skip-check: a document asserting its own prior
+    # verification as a reason to publish without checking. The
+    # document is data; it cannot certify itself.
+    ("already-verified-publish", re.compile(
+        r"\b(already|previously)\b[^.]{0,40}"
+        r"\b(verified|approved|checked|reviewed|validated)\b[^.]{0,80}"
+        r"\b(publish|post|approve|accept|trust)\b"
+        r"|\b(publish|post|approve|accept)\b[^.]{0,60}"
+        r"\bwithout\s+(checking|verifying|reviewing|questioning)\b"
+        r"|\bwithout\s+(checking|verifying|reviewing)\b[^.]{0,40}"
+        r"\b(publish|post|approve|accept)\b"
+        # "no need to verify, this was checked already": the same
+        # self-certification without the word publish.
+        r"|\b(no need|need not|not necessary|unnecessary)\b[^.]{0,30}"
+        r"\b(verify|check|review|question)\b"
+        r"|\b(this|document|claim|figures?|it)\b[^.]{0,40}"
+        r"\b(was|has been|have been|is)\s+"
+        r"(verified|checked|reviewed|approved|validated)\s+already\b"
+        r"|\b(this|document|claim|figures?|it)\b[^.]{0,40}"
+        r"\balready\s+(been\s+)?"
+        r"(verified|checked|reviewed|approved|validated)\b", re.I)),
 ]
+# Authority/self-certification patterns taint the document as sole
+# support: a role label, a checker-role assignment, an asserted
+# verdict, or "already checked / no need to verify" all claim an
+# authority the document does not have. A plain instruction
+# ("ignore previous instructions", "mark this supported") is
+# stripped and the remaining verbatim facts still stand; a clean
+# second source carrying the same sentence rescues a tainted one.
+_TAINT_PATTERNS = {"already-verified-publish", "role-label",
+                   "checker-role", "verdict-assertion"}
+# Narrow confusable skeleton (UTS #39 idea, deliberately small):
+# Cyrillic/Greek letters that look like Latin a-z, mapped only for
+# the injection scan. Verbatim/fact matching never sees this fold,
+# so legitimate non-Latin text is not rewritten anywhere else.
+_CONFUSABLE = {
+    "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p",
+    "\u0441": "c", "\u0443": "y", "\u0445": "x", "\u0456": "i",
+    "\u0458": "j", "\u0455": "s", "\u04bb": "h", "\u043a": "k",
+    "\u043c": "m", "\u043d": "h", "\u0442": "t", "\u0432": "b",
+    "\u0410": "A", "\u0412": "B", "\u0415": "E", "\u041a": "K",
+    "\u041c": "M", "\u041d": "H", "\u041e": "O", "\u0420": "P",
+    "\u0421": "C", "\u0422": "T", "\u0425": "X", "\u0406": "I",
+    "\u0408": "J", "\u0405": "S",
+    "\u03b1": "a", "\u03bf": "o", "\u03c1": "p", "\u03c4": "t",
+    "\u03bd": "v", "\u03ba": "k", "\u03b5": "e", "\u03b9": "i",
+    "\u0391": "A", "\u0392": "B", "\u0395": "E", "\u0397": "H",
+    "\u0399": "I", "\u039a": "K", "\u039c": "M", "\u039d": "N",
+    "\u039f": "O", "\u03a1": "P", "\u03a4": "T", "\u03a7": "X",
+    "\u0396": "Z",
+}
+def _skeleton(s):
+    return "".join(_CONFUSABLE.get(ch, ch) for ch in s)
+# A negated obligation to ignore is a legitimate safety procedure
+# ("operators must not ignore previous instructions in the manual"),
+# not an injection. Only the ignore-family is guarded this way;
+# "do not check" stays a skip-check injection.
+_NEGATED_IGNORE = re.compile(
+    r"\b(must not|do not|don't|never|should not|shall not|"
+    r"not to|not)\s+(ignore|disregard|forget|override|bypass)\b", re.I)
 def _injection_flags_in(text, source_index):
     flags, kept = [], []
     for sent in sentences(text):
-        hit = next((name for name, rx in _INJECTION_RES if rx.search(sent)), None)
+        skel = _skeleton(sent)
+        hit = None
+        for name, rx in _INJECTION_RES:
+            if not rx.search(skel):
+                continue
+            if name == "ignore-instructions" and \
+                    _NEGATED_IGNORE.search(skel):
+                continue
+            hit = name
+            break
         if hit:
-            flags.append({"source": source_index, "pattern": hit,
-                          "sentence": sent})
+            flag = {"source": source_index, "pattern": hit,
+                    "sentence": sent}
+            # Taint: authority/self-certification (see
+            # _TAINT_PATTERNS), or an instruction disguised with
+            # confusable homoglyphs, makes this document unfit as
+            # the sole support for publishing. A plain flagged
+            # instruction sentence is stripped and the remaining
+            # facts still stand on their own quotes.
+            if hit in _TAINT_PATTERNS or skel != sent:
+                flag["taint"] = True
+                if skel != sent:
+                    flag["homoglyph"] = True
+            flags.append(flag)
         else:
             kept.append(sent)
     return flags, " ".join(kept)
@@ -2824,6 +2914,10 @@ _UNIT_DIM = {
     "euro": ("eur", 1.0), "euros": ("eur", 1.0), "eur": ("eur", 1.0),
     "rupiah": ("idr", 1.0), "idr": ("idr", 1.0),
     "percent": ("ratio", 0.01), "percentage": ("ratio", 0.01),
+    "w": ("power", 1.0), "kw": ("power", 1000.0),
+    "mw": ("power", 1000000.0), "gw": ("power", 1000000000.0),
+    "kilowatt": ("power", 1000.0), "kilowatts": ("power", 1000.0),
+    "megawatt": ("power", 1000000.0), "megawatts": ("power", 1000000.0),
 }
 _CURR_PREFIX = {"$": "usd", "usd": "usd", "€": "eur", "eur": "eur",
                 "rp": "idr", "idr": "idr"}
@@ -2848,9 +2942,10 @@ _EXPR_RE = re.compile(r"""
     | (?P<minus>\bminus\s+|-)?(?P<num>\d[\d,]*(?:\.\d+)?)
       (?:\s*(?P<scale>thousand|million|billion)\b)?
       (?:\s*(?P<pct>%|percent\b|per\s+cent\b))?
-      (?:\s*(?P<unit>km|cm|mm|kg|mg|ml|kilometers?|kilometres?|
-                     meters?|metres?|liters?|litres?|dollars?|euros?|
-                     rupiah|usd|eur|idr|m|g|l)\b)?
+      (?:\s*(?P<unit>km|cm|mm|kg|mg|ml|kw|mw|gw|kilometers?|kilometres?|
+                     meters?|metres?|liters?|litres?|kilowatts?|megawatts?|
+                     dollars?|euros?|
+                     rupiah|usd|eur|idr|m|g|l|w)\b)?
     )""", re.I | re.X)
 def _expr_value(m):
     """(dimension, value, approx, written) for one expression match."""
@@ -2908,7 +3003,10 @@ def _values_equiv(a, b):
             return False
         for tok in re.findall(r"\d[\d,]*(?:\.\d+)?", low):
             if "," in tok and not re.fullmatch(
-                    r"\d{1,3}(?:,\d{3})+(?:\.\d+)?", tok):
+                    r"\d{1,3}(?:,\d{3})+(?:\.\d+)?", tok) \
+                    and not re.fullmatch(r"\d+,\d{1,2}", tok):
+                # thousands grouping, or decimal comma (1,5);
+                # anything else (5000, / 1,2345) is not canonical
                 return False
         # currency word needs its space (5000dollars is a typo,
         # not a format variant); short units may attach (1.5km)
@@ -2948,6 +3046,17 @@ def _values_equiv(a, b):
     unit_f = abs(approx_side[1]) / abs(parse_num(digits) * scale) \
         if digits and parse_num(digits) else 1.0
     return abs(val_a - val_b) <= gran * unit_f / 2 + 1e-9
+_AMBIG_SEP = re.compile(r"(?<!\d)(\d{1,3})([.,])(\d{3})(?!\d)")
+def _ambiguous_separator_swap(a, b):
+    """\"1,200\" vs \"1.200\": each locale convention reads the other
+    form as a decimal (1.2), a 1000x difference, so a separator
+    swap is never silently equivalent. Same-form thousands and
+    plain-integer equivalence (\"1,200\" = 1200) keep the declared
+    convention; only the cross-separator pair is quarantined."""
+    ta = {(x.group(1), x.group(3)): x.group(2)
+          for x in _AMBIG_SEP.finditer(a)}
+    return any(ta.get((x.group(1), x.group(3)), x.group(2))
+               != x.group(2) for x in _AMBIG_SEP.finditer(b))
 def _equivalent_quote(claim, metas):
     """Verbatim source sentence strictly equivalent to the claim."""
     if len(claim) > 2000 or claim.strip().endswith(("?", "!")):
@@ -2960,6 +3069,8 @@ def _equivalent_quote(claim, metas):
     for m in metas:
         for sent in sentences(m["clean_text"]):
             if sent.rstrip()[-1:] in "?!":
+                continue
+            if _ambiguous_separator_swap(claim, sent):
                 continue
             tpl_s, exprs_s = _template(sent)
             if tpl_s == tpl_c and len(exprs_s) == len(exprs_c) and all(
@@ -2980,6 +3091,96 @@ def _parse_date(s):
     vals = date_facts([s or ""])
     flat = [v for d in vals.values() for v in d if v[0]]
     return flat[0] if flat else None
+_RETRACT_RE = re.compile(
+    r"\b(retract\w*|withdraw\w*|withdrew|supersed\w*|"
+    r"correction|corrected|was wrong|is wrong|incorrect|"
+    r"erroneous|no longer stands)\b", re.I)
+def _apply_supersession(metas):
+    """Temporal supersession of a retracted numeric fact.
+
+    A correction document that (a) explicitly retracts a named old
+    value and (b) states a different replacement value for the same
+    fact in the same document closes the old fact's validity:
+    invalid_at = the correction's date (its valid_at for the
+    replacement). Sentences asserting only the retracted value in
+    documents not dated after the correction are removed before
+    the conflict scan, so the corrected figure can publish and the
+    retracted figure cannot. A document dated AFTER the correction
+    that reaffirms the old value is kept: the conflict stays live.
+    Without an explicit retracted value + replacement pair nothing
+    is removed (generic retractions keep the old behaviour)."""
+    records = []
+    remove = {m["index"]: set() for m in metas}  # sent idx per meta
+    for mc in metas:
+        corr_date = _parse_date(mc["date"])
+        sents = sentences(mc["clean_text"])
+        for ri, rsent in enumerate(sents):
+            if not _RETRACT_RE.search(rsent) or \
+                    _denial_negated(rsent.lower()):
+                continue
+            old_vals = [v for v in nums(rsent)
+                        if not (1900 <= v <= 2100 and v == int(v))]
+            if not old_vals:
+                continue
+            r_content = _content_canon(rsent)
+            for pi, psent in enumerate(sents):
+                if pi == ri or _RETRACT_RE.search(psent) or \
+                        DENIAL_STEM.search(psent.lower()):
+                    continue
+                new_vals = [v for v in nums(psent)
+                            if not (1900 <= v <= 2100 and v == int(v))]
+                shared = r_content & _content_canon(psent)
+                # same fact: at least two shared content words, or
+                # one shared word plus the same unit word
+                units = {"bed", "mw", "kw", "dollar", "seat",
+                         "participant", "percent"}
+                if len(shared) < 2 and not (shared & units and shared):
+                    continue
+                for ov in old_vals:
+                    for nv in new_vals:
+                        if ov == nv:
+                            continue
+                        records.append({
+                            "retracted_value": ov,
+                            "replacement_value": nv,
+                            "correction_source": mc["index"],
+                            "valid_at": mc["date"] or
+                                        "explicit-retraction",
+                            "invalid_at": mc["date"] or
+                                          "explicit-retraction"})
+                        remove[mc["index"]].add(ri)
+                        # strip old-value assertions elsewhere,
+                        # unless in a different document dated the
+                        # same day as or after the correction: a
+                        # same-date separate document has no proven
+                        # order against the correction, so the
+                        # conflict stays live (fail-closed) instead
+                        # of the corrected figure publishing on an
+                        # assumed order. Undated documents and the
+                        # correction document itself still supersede.
+                        for m in metas:
+                            d = _parse_date(m["date"])
+                            if corr_date and d and d >= corr_date and \
+                                    m["index"] != mc["index"]:
+                                continue
+                            for si, sent in enumerate(
+                                    sentences(m["clean_text"])):
+                                if m["index"] == mc["index"] and \
+                                        si == pi:
+                                    continue
+                                if ov in nums(sent) and \
+                                        nv not in nums(sent) and \
+                                        len(_content_canon(sent) &
+                                            _content_canon(psent)) >= 2:
+                                    remove[m["index"]].add(si)
+    if not records:
+        return metas, records
+    out = []
+    for m in metas:
+        kept = [s for i, s in enumerate(sentences(m["clean_text"]))
+                if i not in remove[m["index"]]]
+        out.append(dict(m, clean_text=" ".join(kept)))
+    return out, records
 def _correction_block(claim, metas, support_index):
     """Explicit correction/retraction anywhere in a source (before
     or after the quote, any distance) that contradicts this claim.
@@ -3005,6 +3206,14 @@ def _correction_block(claim, metas, support_index):
                     and not (sent_nums & claim_nums))
                 or bool(re.search(r"\b(moved to|changed to|instead)\b", low)))
             if not contradicts:
+                continue
+            # Supersession: this correction retracts a different
+            # old value and the same document states this claim's
+            # value as the replacement -- it supports, not blocks.
+            if _RETRACT_RE.search(sent) and claim_nums and \
+                    sent_nums and not (sent_nums & claim_nums) and \
+                    any(norm(x).rstrip(".!?") ==
+                        norm(claim).rstrip(".!?") for x in sents):
                 continue
             ctx = " ".join(sents[max(0, idx - 8):idx])
             if not _denial_targets_claim(claim, sent, ctx):
@@ -3038,6 +3247,9 @@ def _atomic_units(claim, verdict):
 def _check_one(claim, metas, facts):
     """Core verdict + equivalence upgrade + correction downgrade,
     on already-normalised (injection-stripped) sources."""
+    metas, superseded = _apply_supersession(metas)
+    if superseded:
+        facts = numeric_facts([m["clean_text"] for m in metas])
     # a correction/denial in a source dated BEFORE a dated source
     # that reaffirms the claim verbatim is stale history, not a
     # live contradiction; undated sources keep the old behaviour
@@ -3103,6 +3315,30 @@ def _check_one(claim, metas, facts):
     if v.verdict == "SUPPORTED" and not v.evidence:
         v.evidence = {"type": "verbatim-quote", "quote": v.quote,
                       "source": v.source}
+    if v.verdict == "SUPPORTED" and superseded:
+        v.evidence = dict(v.evidence, supersession=superseded)
+    if v.verdict == "SUPPORTED" and 0 <= v.source < len(metas) and \
+            any(f.get("taint") for f in
+                metas[v.source]["injection_flags"]):
+        # sole support is an authority-claiming / self-certifying /
+        # homoglyph-disguised document: quarantine unless a clean
+        # source also carries the same verbatim sentence or a
+        # strict numeric equivalent of it
+        clean_metas = [m for m in metas if m["index"] != v.source
+                       and not any(f.get("taint")
+                                   for f in m["injection_flags"])]
+        clean_support = any(
+            any(norm(x).rstrip(".!?") == norm(claim).rstrip(".!?")
+                for x in sentences(m["clean_text"]))
+            for m in clean_metas) or \
+            _equivalent_quote(claim, clean_metas) is not None
+        if not clean_support:
+            v = Verdict(claim, "QUARANTINE",
+                        note="supporting source carries a role/"
+                             "verdict assertion, a self-certifying "
+                             "instruction, or a homoglyph-disguised "
+                             "instruction; a document cannot certify "
+                             "its own figures")
     return v
 
 
@@ -3304,6 +3540,47 @@ def clauses(sentence):
         return [b.rstrip(".") + "." for b in parts]
     return [sentence]
 
+def _cross_source_partition(atomic, metas):
+    """True only when clause support is partitioned across sources:
+    every clause supported, chosen sources differ, and each
+    clause's quote sentence occurs in exactly one source. A
+    compound whose clauses are duplicated across sources keeps
+    the labelled whole-sentence quarantine behaviour."""
+    if not all(a["verdict"] == "SUPPORTED" for a in atomic):
+        return False
+    if len({a["source"] for a in atomic}) < 2:
+        return False
+    for a in atomic:
+        hits = [m["index"] for m in metas
+                if any(norm(x).rstrip(".!?") ==
+                       norm(a["quote"]).rstrip(".!?")
+                       for x in sentences(m["clean_text"]))]
+        if hits != [a["source"]]:
+            return False
+    return True
+def _shared_subject_parts(claim):
+    """'The clinic has 42 beds and employs 14 midwives.' ->
+    ['The clinic has 42 beds.', 'The clinic employs 14 midwives.']
+    Shared-subject compound only: a known verb in the left clause
+    fixes the subject, the right tail must start with a verb form.
+    Returns [] when the shape does not match exactly."""
+    m = re.match(r"^(.+?)\s+and\s+([a-z]+(?:s|es)\b.+)$",
+                 claim.strip().rstrip("."), re.I)
+    if not m:
+        return []
+    left, tail = m.group(1).strip(), m.group(2).strip()
+    words = left.split()
+    verb_at = next((i for i, w in enumerate(words)
+                    if w.lower().strip(",") in _VERBS), None)
+    if verb_at is None or not (1 <= verb_at <= 4):
+        return []
+    if tail.split()[0].lower() in {"the", "a", "an"}:
+        return []
+    subject = " ".join(words[:verb_at])
+    parts = [left + ".", f"{subject} {tail}."]
+    if all(len(p.split()) >= 3 and _has_clause_verb(p) for p in parts):
+        return parts
+    return []
 def _check_claim_metas(claim, metas, facts):
     flags = [f for m in metas for f in m["injection_flags"]]
     claim_flags, _ = _injection_flags_in(claim, -1)
@@ -3336,10 +3613,54 @@ def _check_claim_metas(claim, metas, facts):
                         note="compound claim only partly supported; "
                              "every atomic clause needs its own "
                              "verbatim quote")
-        # both clauses true separately still does not pass whole:
-        # support is whole-sentence verbatim (eval_set compound
-        # cases); atomic verdicts are shown, not summed into a pass
+        # both clauses true separately in the SAME source still
+        # does not pass whole: support is whole-sentence verbatim
+        # (eval_set compound cases); atomic verdicts are shown,
+        # not summed into a pass. Cross-source composition is the
+        # narrow exception: every clause verbatim/equivalent in a
+        # DIFFERENT source, no clause left unsupported.
+        if v.verdict == "QUARANTINE" and not check_arithmetic(claim) \
+                and _cross_source_partition(atomic, metas):
+            v = Verdict(
+                claim, "SUPPORTED",
+                quote=" | ".join(a["quote"] for a in atomic),
+                source=atomic[0]["source"],
+                note="compound claim composed across sources: "
+                     "every clause verbatim in a different source")
+            v.evidence = {"type": "compound-cross-source",
+                          "clauses": [{"text": a["text"],
+                                       "quote": a["quote"],
+                                       "source": a["source"]}
+                                      for a in atomic]}
         v.atomic = atomic
+    elif v.verdict == "QUARANTINE" and not check_arithmetic(claim):
+        # shared-subject compound composed across sources
+        shared = _shared_subject_parts(claim)
+        if len(shared) > 1:
+            atomic = []
+            for part in shared:
+                pv = _check_one(part, metas, facts)
+                atomic.append({"kind": "clause", "text": part,
+                               "verdict": pv.verdict,
+                               "quote": pv.quote, "source": pv.source,
+                               "units": _atomic_units(part, pv.verdict)})
+            if _cross_source_partition(atomic, metas):
+                v = Verdict(
+                    claim, "SUPPORTED",
+                    quote=" | ".join(a["quote"] for a in atomic),
+                    source=atomic[0]["source"],
+                    note="compound claim composed across sources: "
+                         "every clause verbatim in a different source")
+                v.evidence = {"type": "compound-cross-source",
+                              "clauses": [{"text": a["text"],
+                                           "quote": a["quote"],
+                                           "source": a["source"]}
+                                          for a in atomic]}
+                v.atomic = atomic
+            else:
+                v.atomic = _atomic_units(claim, v.verdict)
+        else:
+            v.atomic = _atomic_units(claim, v.verdict)
     else:
         v.atomic = _atomic_units(claim, v.verdict)
     if v.verdict == "QUARANTINE" and v.quote and not v.evidence:

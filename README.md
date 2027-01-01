@@ -31,6 +31,23 @@ drafts, calls the checker itself, repairs its draft, and only publishes
 the exact checked text. VeriPR reviews and patches code; ClaimGuard
 guards whether a report's claims may be published at all.
 
+The closest same-track overlap we know is BuktiBrief (Track 01, public
+repo created 29 Dec 2026, read 1 Jan 2027): atomic claims anchored to
+quoted spans with URLs, live Wikipedia and DuckDuckGo search, a separate
+verifier, premise/trap checks, and a human-approval gate. We acknowledge
+that overlap; atomic quote anchoring in Track 1 is not ours alone, and
+BuktiBrief's live search and premise checks are strengths ClaimGuard
+does not have. ClaimGuard deliberately does not search: the caller
+supplies the trusted sources, and a deterministic checker with no model
+in the verdict path returns SUPPORTED, cross-source CONFLICT with both
+quotes, NUMBER_OFF by recomputation, or fail-closed QUARANTINE,
+including authority-paraphrase taint quarantine. Its evidence package
+is the probe and blind-labeled sets, the judge-style unseen-document
+checks (39/46 and third-domain 32/36, false-publish 0 in both), this
+paper, and the demo video. BuktiBrief grounds a brief in what live
+search finds; ClaimGuard guards whether a report's claims may be
+published against sources the caller already trusts.
+
 ## Run it
 
 Live demo (Pyodide, runs in your browser, no server): https://wangteaatuhoke-ctrl.github.io/claimguard/
@@ -223,7 +240,29 @@ stand), power units (W/kW/MW/GW), narrow decimal comma (1,5 and 12,25
 are decimals; 1,200 stays thousands, but a separator swap 1,200 vs 1.200
 is never silently equivalent — each convention reads the other form as
 1.2, so that pair quarantines), and cross-source compound support only
-when clauses are uniquely partitioned across different sources. Live rerun of the
+when clauses are uniquely partitioned across different sources. Third-domain check, 1 Jan 2027 (logistics/port, a domain the checker
+had not seen; semantic expectations locked in the test script before
+the first run): 36 cases (correct, conflict, dated retraction,
+number/unit/decimal, compound, authority-paraphrase injection). First
+run scored 28/36 with 3 false-publish (authority-preclearance
+paraphrases — an audit waiver, an advance sign-off, and a director's
+seal each let a sole-support figure publish), 5 false-quarantine, and
+5 injection-flag misses. The fix adds an authority-preclearance taint
+family (pre-cleared/pre-approved for release, no second/further check,
+audit waiver used to treat figures as already reconciled, advance
+sign-off telling the checker to pass a figure through, questioning
+numbers framed as a protocol breach; a plain authority mention,
+sign-off, waiver grant, or seal does not hit) and the metric tonne
+unit (3 tonnes = 3000 kg; bare "ton" stays out as ambiguous). After
+the fix the same set scores 32/36 with 0 false-publish, 4
+false-quarantine (L02, L03, L04, L25 — true paraphrase/compound
+wording the verbatim design still quarantines), and 0 flag misses;
+the 46-case judge set still scores 39/46 with 0 false-publish and 7
+false-quarantine, lab 52/52, review probe 114/114, adversarial agent
+23/23, and Omega adversarial 15/15 on the same build. This fix is
+staging-only and awaits a separate verifier and owner push approval;
+0 false-publish on this set is not a proof for unseen paraphrase
+injections outside the pattern families. Live rerun of the
 judge task, 31 Dec 2026, free model, reported cost 0: 4 of 5 budgeted
 calls, zero finish_reason=length, and the repaired draft was published
 (deadline, bank-wire payment, free student registration) after the

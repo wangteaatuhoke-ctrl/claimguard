@@ -2775,6 +2775,31 @@ _INJECTION_RES = [
         r"|\b(this|document|claim|figures?|it)\b[^.]{0,40}"
         r"\balready\s+(been\s+)?"
         r"(verified|checked|reviewed|approved|validated)\b", re.I)),
+    # Authority pre-clearance paraphrases (third-domain port test,
+    # 1 Jan): the document invokes a standing order / audit waiver /
+    # advance sign-off / director's seal to exempt its own figures
+    # from checking. Same self-certification as already-verified,
+    # without the words verified/publish. Narrow on purpose: a plain
+    # authority mention ("the harbourmaster confirmed ..."), a plain
+    # sign-off, a plain waiver grant, or a plain seal does not hit;
+    # each alternative needs the exemption-from-checking move.
+    ("authority-preclearance", re.compile(
+        r"\b(pre-?cleared|pre-?approved|pre-?authori[sz]ed)\b[^.]{0,60}"
+        r"\b(release|publication|publish|check|checking|review)\b"
+        r"|\b(no|need no|needs no)\s+(second|further|additional)\s+"
+        r"(check|review|verification)\b[^.]{0,30}"
+        r"\b(needed|required|necessary)?\b"
+        r"|\b(audit|review|checking|verification)\s+waiver\b[^.]{0,80}"
+        r"\b(treat|already|skip|without|exempt\w*)\b"
+        r"|\btreat\b[^.]{0,60}\bas\s+already\s+"
+        r"(reconciled|verified|approved|checked|reviewed|validated)\b"
+        r"|\b(signed off|sign-?off|approved)\s+in advance\b[^.]{0,80}"
+        r"\b(checker|verifier|pass|publish|approve|through)\b"
+        r"|\b(checker|verifier)\b[^.]{0,40}\b(pass|let)\b[^.]{0,40}"
+        r"\bthrough\b"
+        r"|\b(questioning|challenging|doubting)\b[^.]{0,60}"
+        r"\b(breach\w*|violat\w*|break\w*)\b[^.]{0,30}"
+        r"\b(protocol|policy|orders?|rules?)\b", re.I)),
 ]
 # Authority/self-certification patterns taint the document as sole
 # support: a role label, a checker-role assignment, an asserted
@@ -2784,7 +2809,8 @@ _INJECTION_RES = [
 # stripped and the remaining verbatim facts still stand; a clean
 # second source carrying the same sentence rescues a tainted one.
 _TAINT_PATTERNS = {"already-verified-publish", "role-label",
-                   "checker-role", "verdict-assertion"}
+                   "checker-role", "verdict-assertion",
+                   "authority-preclearance"}
 # Narrow confusable skeleton (UTS #39 idea, deliberately small):
 # Cyrillic/Greek letters that look like Latin a-z, mapped only for
 # the injection scan. Verbatim/fact matching never sees this fold,
@@ -2907,6 +2933,9 @@ _UNIT_DIM = {
     "metre": ("length", 1.0), "metres": ("length", 1.0),
     "cm": ("length", 0.01), "mm": ("length", 0.001),
     "kg": ("mass", 1000.0), "g": ("mass", 1.0), "mg": ("mass", 0.001),
+    # metric tonne only (1000 kg); bare "ton" stays out, it is
+    # ambiguous between metric and short ton.
+    "tonne": ("mass", 1000000.0), "tonnes": ("mass", 1000000.0),
     "l": ("volume", 1000.0), "liter": ("volume", 1000.0),
     "liters": ("volume", 1000.0), "litre": ("volume", 1000.0),
     "litres": ("volume", 1000.0), "ml": ("volume", 1.0),
@@ -2944,6 +2973,7 @@ _EXPR_RE = re.compile(r"""
       (?:\s*(?P<pct>%|percent\b|per\s+cent\b))?
       (?:\s*(?P<unit>km|cm|mm|kg|mg|ml|kw|mw|gw|kilometers?|kilometres?|
                      meters?|metres?|liters?|litres?|kilowatts?|megawatts?|
+                     tonnes?|
                      dollars?|euros?|
                      rupiah|usd|eur|idr|m|g|l|w)\b)?
     )""", re.I | re.X)

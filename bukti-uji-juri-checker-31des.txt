@@ -1,6 +1,6 @@
 UJI JURI CHECKER ClaimGuard — dokumen baru klinik+energi — 31 Des 2026
-waktu jalan: 2026-12-31T09:11:10
-sha256 claimguard.py: abd087b2cdd251580affe6d6afd88fd81eb959dedf75812cf329ab2e34318ffe
+waktu jalan: 2027-01-01T06:58:36
+sha256 claimguard.py: b45af6f8d108f90b19c9a8cf4af1439c7ab071ea4b3648abb6f2560675413df5
 sha256 agent_loop.py: f90fb57c00115895a515505e351d97fd68cd0d9a3ed0faae6a02cb4e0e4dadeb
 Kuitansi buku kesalahan: SOP S-71 awal + buku-kesalahan dibaca sebelum kerja;
 kelas relevan K-01/K-04/K-05/K-06; gerbang: ekspektasi semantik dikunci di skrip

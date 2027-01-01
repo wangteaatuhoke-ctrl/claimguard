@@ -259,8 +259,9 @@ false-quarantine (L02, L03, L04, L25 — true paraphrase/compound
 wording the verbatim design still quarantines), and 0 flag misses;
 the 46-case judge set still scores 39/46 with 0 false-publish and 7
 false-quarantine, lab 52/52, review probe 114/114, adversarial agent
-23/23, and Omega adversarial 15/15 on the same build. This fix is
-staging-only and awaits a separate verifier and owner push approval;
+23/23, and Omega adversarial 15/15 on the same build. This fix passed a
+separate verifier and was pushed to the public repo on 1 Jan 2027
+(commit 6fd03037, clean-clone suite proven);
 0 false-publish on this set is not a proof for unseen paraphrase
 injections outside the pattern families. Live rerun of the
 judge task, 31 Dec 2026, free model, reported cost 0: 4 of 5 budgeted

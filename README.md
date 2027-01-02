@@ -51,7 +51,7 @@ published against sources the caller already trusts.
 ## Run it
 
 Live demo (Pyodide, runs in your browser, no server): https://wangteaatuhoke-ctrl.github.io/claimguard/
-Demo video (unlisted, 3:24): https://youtu.be/jyIrbigaXAU
+Demo video (unlisted, 2:43): https://youtu.be/BnMMzjuIoOg
 The same demo also runs locally (no install, Python 3.10+ standard library only):
 
 ```bash

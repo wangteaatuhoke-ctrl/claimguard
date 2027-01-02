@@ -47,7 +47,11 @@ environment, never from a file:
   python3 agent_loop.py --live --task "..." --source-file s1.txt \
       --audit-file audit.jsonl
 Optional: CLAIMGUARD_LLM_BASE_URL (default https://openrouter.ai/api/v1).
-A non-free model id is refused unless CLAIMGUARD_LLM_ALLOW_PAID=1.
+Rp0 gate: keyless is allowed only for a localhost/127.0.0.1/::1 base
+URL (local Ollama/LM Studio/vLLM, no Authorization header); remote
+endpoints require a key, a :free name is trusted only on
+openrouter.ai, and anything else is refused unless
+CLAIMGUARD_LLM_ALLOW_PAID=1 is set consciously.
 Judges can also feed an arbitrary draft/sources to the stub loop:
   python3 agent_loop.py --draft-file draft.txt --source-file s1.txt \
       --source-file s2.txt --checkpoint ckpt.json --stop-after 2
@@ -56,7 +60,7 @@ Judges can also feed an arbitrary draft/sources to the stub loop:
       --decide 0=reject --decide 4=reject
 Deterministic, stdlib only, no model in the verdict path.
 """
-import hashlib, json, os, re, sys, tempfile, urllib.error, urllib.request
+import hashlib, json, os, re, sys, tempfile, urllib.error, urllib.parse, urllib.request
 _here = os.path.dirname(os.path.abspath(__file__))
 for _p in (_here, os.path.join(_here, "repo-bersih")):
     if os.path.exists(os.path.join(_p, "claimguard.py")) and _p not in sys.path:
@@ -645,6 +649,45 @@ TOOL_SPEC = {
 }
 
 
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def _live_gate_error(model, base_url, key, allow_paid):
+    """Rp0 gate for the live path; returns an error string or None.
+
+    Keyless only for an exact localhost/127.0.0.1/::1 hostname;
+    remote requires a key; a :free name is trusted only on
+    openrouter.ai; anything else needs allow_paid == "1"."""
+    if not model:
+        return ("live agent: set CLAIMGUARD_LLM_MODEL (a :free model id "
+                "or a local model keeps the run at Rp0)")
+    try:
+        url = urllib.parse.urlparse(base_url or "")
+        host = (url.hostname or "").lower()
+    except ValueError:
+        return f"live agent: CLAIMGUARD_LLM_BASE_URL is not a valid URL: {base_url!r}"
+    if url.scheme not in ("http", "https") or not host:
+        return f"live agent: CLAIMGUARD_LLM_BASE_URL refused: {base_url!r}"
+    if host in _LOCAL_HOSTS:
+        return None
+    if not key:
+        return ("live agent: remote endpoint requires CLAIMGUARD_LLM_API_KEY "
+                "in the environment (never commit a key); keyless is allowed "
+                "only for a localhost base URL")
+    if allow_paid == "1":
+        return None
+    if not (model.endswith(":free") or model == "openrouter/free"):
+        return (f"live agent: model {model!r} is not a :free model; "
+                "refusing to spend. Set CLAIMGUARD_LLM_ALLOW_PAID=1 "
+                "only if you accept paid calls.")
+    if host != "openrouter.ai":
+        return (f"live agent: model name {model!r} is not proof of Rp0 "
+                f"billing on remote host {host}; use openrouter.ai, a "
+                "localhost server, or set CLAIMGUARD_LLM_ALLOW_PAID=1 "
+                "consciously.")
+    return None
+
+
 def _env_transport(payload):
     """Default transport: OpenAI-compatible endpoint, key from env only.
 
@@ -656,14 +699,18 @@ def _env_transport(payload):
                           "https://openrouter.ai/api/v1").rstrip("/")
     key = os.environ.get("CLAIMGUARD_LLM_API_KEY") or \
         os.environ.get("OPENROUTER_API_KEY")
-    if not key:
-        raise SystemExit("live agent: set CLAIMGUARD_LLM_API_KEY in the "
-                         "environment (never commit a key to a file)")
+    host = (urllib.parse.urlparse(base).hostname or "").lower()
+    if not key and host not in _LOCAL_HOSTS:
+        raise SystemExit("live agent: remote endpoint requires "
+                         "CLAIMGUARD_LLM_API_KEY in the environment "
+                         "(never commit a key); keyless is allowed only "
+                         "for a localhost base URL")
+    headers = {"Content-Type": "application/json"}
+    if key:
+        headers["Authorization"] = "Bearer " + key
     req = urllib.request.Request(
         base + "/chat/completions", data=json.dumps(payload).encode(),
-        method="POST",
-        headers={"Content-Type": "application/json",
-                 "Authorization": "Bearer " + key})
+        method="POST", headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=120) as r:
             raw = r.read(MAX_RESPONSE_CHARS + 1)
@@ -762,14 +809,30 @@ def run_live_agent(task, sources, model=None, transport=None,
             not 1 <= max_model_calls <= MAX_MODEL_CALLS:
         raise SystemExit(f"live agent: max_model_calls harus 1..{MAX_MODEL_CALLS}")
     model = model or os.environ.get("CLAIMGUARD_LLM_MODEL")
-    if not model:
-        raise SystemExit("live agent: set CLAIMGUARD_LLM_MODEL (a :free "
-                         "model id keeps the run at Rp0)")
-    if not (model.endswith(":free") or model == "openrouter/free") and \
-            os.environ.get("CLAIMGUARD_LLM_ALLOW_PAID") != "1":
-        raise SystemExit(f"live agent: model {model!r} is not a :free model; "
-                         "refusing to spend. Set CLAIMGUARD_LLM_ALLOW_PAID=1 "
-                         "only if you accept paid calls.")
+    if transport is None:
+        # Real env transport: full Rp0 gate (keyless localhost only,
+        # :free trusted only on openrouter.ai).
+        err = _live_gate_error(
+            model,
+            os.environ.get("CLAIMGUARD_LLM_BASE_URL",
+                           "https://openrouter.ai/api/v1"),
+            os.environ.get("CLAIMGUARD_LLM_API_KEY") or
+            os.environ.get("OPENROUTER_API_KEY"),
+            os.environ.get("CLAIMGUARD_LLM_ALLOW_PAID"))
+        if err:
+            raise SystemExit(err)
+    else:
+        # Caller-injected transport (offline tests): no billing is
+        # possible through it, but keep the paid-name refusal so a
+        # paid id is never silently accepted.
+        if not model:
+            raise SystemExit("live agent: set CLAIMGUARD_LLM_MODEL (a :free "
+                             "model id keeps the run at Rp0)")
+        if not (model.endswith(":free") or model == "openrouter/free") and \
+                os.environ.get("CLAIMGUARD_LLM_ALLOW_PAID") != "1":
+            raise SystemExit(f"live agent: model {model!r} is not a :free model; "
+                             "refusing to spend. Set CLAIMGUARD_LLM_ALLOW_PAID=1 "
+                             "only if you accept paid calls.")
     transport = transport or _env_transport
     audit, usage_total = [], {"prompt_tokens": 0, "completion_tokens": 0,
                               "total_tokens": 0, "cost": 0}

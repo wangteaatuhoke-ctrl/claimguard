@@ -17,7 +17,7 @@ CONFLICT/QUARANTINE to a human. Checker CLI contract:
 One command from a clean copy of this repo (Node >= 22.18, Python 3):
 
 ```bash
-cd omega && npm ci --ignore-scripts && npm run tool-test && npm run scripted-test && npm run adversarial-test
+cd omega && npm ci --ignore-scripts && npm run tool-test && npm run scripted-test && npm run adversarial-test && npm run live-gate-test
 ```
 
 Expected: `["CONFLICT","QUARANTINE"]` then `OMEGA TOOL PASS` — the real
@@ -36,9 +36,13 @@ come from the environment only (`CLAIMGUARD_LLM_MODEL`,
 `CLAIMGUARD_LLM_API_KEY`, optional `CLAIMGUARD_LLM_BASE_URL`, default
 OpenRouter); retries are off so a 402/429 stops instead of draining a
 free quota, and a non-`:free` model is refused unless
-`CLAIMGUARD_LLM_ALLOW_PAID=1`. Without env it exits 2 and claims
+`CLAIMGUARD_LLM_ALLOW_PAID=1`. Keyless is allowed only for a
+localhost/127.0.0.1/::1 base URL (local Ollama/LM Studio/vLLM, no
+Authorization header; gate unit-tested offline by
+`npm run live-gate-test`), and a `:free` name is trusted only on
+openrouter.ai. Without env it exits 2 and claims
 nothing. Honest limits: that Omega live path has not been run with a
-key yet — the proven live run (30 Dec 2026, free model, CONFLICT
+key or a local model yet — the proven live run (30 Dec 2026, free model, CONFLICT
 repaired to SUPPORTED and published, cost 0) is the Python agent in
 `../agent_loop.py --live`. The Omega CLI path (`omega run --spec`)
 blocks because the custom tool is not an MCP/capabilities stub; we

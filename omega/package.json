@@ -9,6 +9,7 @@
     "scripted-test": "tsx scripted-test.ts",
     "sdk": "tsx quickstart.ts",
     "live": "tsx live-agent.ts",
+    "live-gate-test": "tsx live-gate-test.ts",
     "adversarial-test": "tsx adversarial-test.ts"
   },
   "dependencies": {

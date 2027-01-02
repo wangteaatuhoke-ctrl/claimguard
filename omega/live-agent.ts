@@ -1,5 +1,6 @@
 import { agent, chatCompletionsModel, runAgent, InMemoryTraceSink } from "@future-agi/omega-core";
 import { canPublish, createClaimGuardTool, draftSha256 } from "./tools.js";
+import { evaluateLiveGate } from "./live-gate.ts";
 
 // Live Omega agent: a real model drafts, calls claimguard_check, then
 // repairs/rechecks or escalates. Trusted sources are fixed HERE by the
@@ -9,29 +10,36 @@ import { canPublish, createClaimGuardTool, draftSha256 } from "./tools.js";
 // model's JSON decision alone publishes nothing. Provider/key come
 // from the environment only (never a file): CLAIMGUARD_LLM_MODEL,
 // CLAIMGUARD_LLM_API_KEY, optional CLAIMGUARD_LLM_BASE_URL (default
-// OpenRouter). A non-:free model is refused unless
-// CLAIMGUARD_LLM_ALLOW_PAID=1, and provider retries are off so a
-// 402/429 stops instead of draining a free quota. Without env this
-// exits 2 and claims nothing; the keyless proof stays tool-test +
+// OpenRouter). The Rp0 gate (live-gate.ts, unit-tested offline)
+// allows keyless ONLY for a localhost/127.0.0.1/::1 base URL (local
+// Ollama/LM Studio/vLLM, no Authorization header, no billing);
+// remote endpoints require a key, a :free name is trusted only on
+// openrouter.ai, and anything else needs CLAIMGUARD_LLM_ALLOW_PAID=1
+// set consciously. Provider retries are off so a 402/429 stops
+// instead of draining a free quota. Without env this exits 2 and
+// claims nothing; the keyless proof stays tool-test +
 // scripted-test (scriptedModel is not a live provider).
-const model = process.env.CLAIMGUARD_LLM_MODEL;
 const apiKey = process.env.CLAIMGUARD_LLM_API_KEY || process.env.OPENROUTER_API_KEY;
-const baseUrl = process.env.CLAIMGUARD_LLM_BASE_URL || "https://openrouter.ai/api/v1";
-if (!model || !apiKey) {
-  console.error("OMEGA LIVE NOT RUN: set CLAIMGUARD_LLM_MODEL and CLAIMGUARD_LLM_API_KEY in the environment (never commit a key).");
+const gate = evaluateLiveGate({
+  model: process.env.CLAIMGUARD_LLM_MODEL,
+  apiKey,
+  baseUrl: process.env.CLAIMGUARD_LLM_BASE_URL,
+  allowPaid: process.env.CLAIMGUARD_LLM_ALLOW_PAID,
+});
+if (!gate.ok) {
+  console.error(`OMEGA LIVE NOT RUN: ${gate.reason}.`);
   process.exit(2);
 }
-if (!model.endsWith(":free") && model !== "openrouter/free" &&
-    process.env.CLAIMGUARD_LLM_ALLOW_PAID !== "1") {
-  console.error(`OMEGA LIVE REFUSED: model ${model} is not a :free model; set CLAIMGUARD_LLM_ALLOW_PAID=1 only if you accept paid calls.`);
-  process.exit(2);
-}
+const { model, baseUrl } = gate;
 const sources = [
   "The program budget is 5000 dollars. The deadline is 8 January. Winners are paid by bank wire.",
   "The program budget is 3000 dollars. The deadline is 8 January. Winners are paid by bank wire."
 ];
 const provider = chatCompletionsModel({
-  id: "claimguard-live", baseUrl, model, apiKey, retry: false
+  id: "claimguard-live", baseUrl, model, retry: false,
+  // Keyless local server: omit apiKey entirely so no Authorization
+  // header is sent (Omega local-model docs).
+  ...(gate.keylessLocal ? {} : { apiKey })
 });
 const cg = agent({
   name: "ClaimGuard",

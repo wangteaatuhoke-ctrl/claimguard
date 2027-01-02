@@ -51,7 +51,7 @@ published against sources the caller already trusts.
 ## Run it
 
 Live demo (Pyodide, runs in your browser, no server): https://wangteaatuhoke-ctrl.github.io/claimguard/
-Demo video (unlisted, 2:43): https://youtu.be/BnMMzjuIoOg
+Demo video (unlisted, 2:42): https://youtu.be/BnMMzjuIoOg
 The same demo also runs locally (no install, Python 3.10+ standard library only):
 
 ```bash
@@ -59,6 +59,7 @@ python3 app.py          # local demo UI at http://127.0.0.1:8765
 python3 lab.py          # labeled eval set + regression probes + demo
 python3 metrics.py      # per-verdict precision/recall
 python3 export_evals.py  # local harness JSON to stdout
+python3 trace_futureagi.py  # Future AGI trace dry-run (sends nothing; --send needs FI keys in env)
 python3 probe_feedback_loop.py  # defensive feedback-loop probe, 33 checks
 python3 agent_loop.py    # agent loop: publish / correct / escalate
 python3 probe_dalam_28des.py  # deep probe, 3330 PASS lines
@@ -66,7 +67,7 @@ python3 probe_ulasan_30des.py  # review probe, 114/114 (injection/atomic/numbers
 python3 agent_loop.py --draft-file draft.txt --source-file s1.txt --source-file s2.txt --checkpoint ckpt.json --stop-after 2  # judge mode: arbitrary draft/sources, stop halfway
 python3 agent_loop.py --draft-file draft.txt --source-file s1.txt --source-file s2.txt --checkpoint ckpt.json --resume --decide 0=reject  # resume in a new process, human decision stored
 python3 agent_loop.py --correct-numbers  # NUMBER_OFF corrected, then rechecked until it passes or is quarantined
-cd omega && npm ci --ignore-scripts && npm run tool-test && npm run scripted-test && npm run adversarial-test  # Omega proof (Node >= 22.18; scripted is not live)
+cd omega && npm ci --ignore-scripts && npm run tool-test && npm run scripted-test && npm run adversarial-test && npm run live-gate-test  # Omega proof (Node >= 22.18; scripted is not live)
 CLAIMGUARD_LLM_MODEL=<a :free model id> CLAIMGUARD_LLM_API_KEY=<your key> python3 agent_loop.py --live --task "Draft a two-sentence announcement stating the deadline and how winners are paid." --source-file s1.txt --source-file s2.txt --audit-file audit.jsonl  # live model agent (key via env only)
 ```
 
@@ -101,7 +102,9 @@ must equal them exactly or the tool call is rejected, so it cannot
 invent support; exactly one tool call per response with a unique id,
 strict arguments, bounded draft/sources/calls, and transport errors
 escalate with an audit record), a non-free
-model id is refused unless `CLAIMGUARD_LLM_ALLOW_PAID=1`, provider
+model id is refused unless `CLAIMGUARD_LLM_ALLOW_PAID=1` (keyless is
+allowed only for a localhost/127.0.0.1/::1 base URL, and a `:free`
+name is trusted only on openrouter.ai), provider
 errors stop without retry, and every model call, tool call, verdict
 and decision is written to an audit trail (`--audit-file` JSONL).
 Proven live 30 Dec 2026 on a free OpenRouter model
@@ -297,16 +300,19 @@ active; Omega is encouraged, not required, for Track 1, and an Omega
 TypeScript agent calling this Python checker as its tool was confirmed
 acceptable provided it functions as intended in front of the judges.
 That Omega wrapper is in this repo under `omega/`: one command from a
-clean copy (`cd omega && npm ci --ignore-scripts && npm run tool-test && npm run scripted-test`, Node
+clean copy (`cd omega && npm ci --ignore-scripts && npm run tool-test && npm run scripted-test && npm run adversarial-test && npm run live-gate-test`, Node
 >= 22.18) runs the real `claimguard_check` tool against the Python
 checker and prints OMEGA TOOL PASS. The Omega live path
 (`cd omega && npm run live`) wires the same tool to a real model via
 Omega's `chatCompletionsModel` provider, with model/key from the same
 `CLAIMGUARD_LLM_*` environment variables, retries off, and non-free
-models refused by default; without env it exits 2 and claims nothing,
-and no key is committed here. Stated honestly, that Omega live path
-has not been run with a key yet (the live model proof above is the
-Python agent); the Omega CLI run path stays blocked because the
+models refused by default; keyless is allowed only for a
+localhost/127.0.0.1/::1 base URL (local Ollama/LM Studio/vLLM, gate
+unit-tested offline by `npm run live-gate-test`), a `:free` name is
+trusted only on openrouter.ai, without env it exits 2 and claims
+nothing, and no key is committed here. Stated honestly, that Omega
+live path has not been run with a key or a local model yet (the live
+model proof above is the Python agent); the Omega CLI run path stays blocked because the
 custom tool is not an MCP/capabilities stub. Declaration: this project was built starting 26 Dec 2026, after
 the 15 Dec fair-play cutoff — nothing pre-existing is being entered.
 
